@@ -63,7 +63,13 @@ router.get('/', optionalAuth, validate(eventListQuerySchema, 'query'), eventsCon
 router.get('/:idOrSlug', optionalAuth, eventsController.getByIdOrSlug);
 
 // ── Submission and ownership (any authenticated user, free) ──────────────────
-router.post('/', authenticate, createEventLimiter, validate(createEventSchema), eventsController.create);
+router.post(
+  '/',
+  authenticate,
+  createEventLimiter,
+  validate(createEventSchema, 'body', { stripPrivilegedFields: true }),
+  eventsController.create,
+);
 router.patch(
   '/:id',
   authenticate,

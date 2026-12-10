@@ -93,11 +93,12 @@ export interface SendEmailInput {
   params?: Record<string, string>;
 }
 
-async function sendViaBrevoApi(input: SendEmailInput): Promise<boolean> {
-  const apiKey = getBrevoApiKey();
-  const from = getFromIdentity();
-  if (!apiKey || !from) return false;
-
+async function postBrevoTransactionalEmail(
+  apiKey: string,
+  from: { name: string; email: string },
+  input: SendEmailInput,
+  useTemplate: boolean,
+): Promise<{ ok: boolean; status: number; bodyText: string }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
@@ -106,7 +107,7 @@ async function sendViaBrevoApi(input: SendEmailInput): Promise<boolean> {
       to: [{ email: input.to }],
     };
 
-    if (input.templateId) {
+    if (useTemplate && input.templateId) {
       // Template-based send: Brevo dashboard renders the body from templateId + params.
       body.templateId = input.templateId;
       body.params = input.params ?? {};
@@ -128,29 +129,78 @@ async function sendViaBrevoApi(input: SendEmailInput): Promise<boolean> {
     });
 
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      logger.error(
-        { status: res.status, body: body.slice(0, 500), to: input.to, subject: input.subject },
-        'Brevo API email send failed',
-      );
-      return false;
+      const bodyText = await res.text().catch(() => '');
+      return { ok: false, status: res.status, bodyText };
     }
 
     const payload = (await res.json().catch(() => ({}))) as { messageId?: string };
     logger.info(
-      { messageId: payload.messageId, to: input.to, subject: input.subject, transport: 'brevo-api' },
+      {
+        messageId: payload.messageId,
+        to: input.to,
+        subject: input.subject,
+        transport: 'brevo-api',
+        mode: useTemplate && input.templateId ? 'template' : 'inline',
+      },
       'Email sent successfully',
     );
-    return true;
+    return { ok: true, status: res.status, bodyText: '' };
   } catch (error) {
     logger.error(
       { ...sanitizeSmtpError(error), to: input.to, subject: input.subject, transport: 'brevo-api' },
       'Brevo API email send failed',
     );
-    return false;
+    return { ok: false, status: 0, bodyText: '' };
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function sendViaBrevoApi(input: SendEmailInput): Promise<boolean> {
+  const apiKey = getBrevoApiKey();
+  const from = getFromIdentity();
+  if (!apiKey || !from) return false;
+
+  const attempt = await postBrevoTransactionalEmail(apiKey, from, input, Boolean(input.templateId));
+  if (attempt.ok) return true;
+
+  if (attempt.status > 0) {
+    logger.error(
+      {
+        status: attempt.status,
+        body: attempt.bodyText.slice(0, 500),
+        to: input.to,
+        subject: input.subject,
+        templateId: input.templateId,
+      },
+      'Brevo API email send failed',
+    );
+  }
+
+  // If the configured Brevo template fails (e.g. missing/draft/inactive template #2 or #4
+  // or mismatched template variables), retry via Brevo API using our inline HTML/text body
+  // so signups and OTP verification are not blocked.
+  if (input.templateId && (attempt.status === 400 || attempt.status === 404)) {
+    logger.warn(
+      { templateId: input.templateId, status: attempt.status, to: input.to },
+      'Brevo template send failed — falling back to inline HTML via Brevo API',
+    );
+    const fallbackAttempt = await postBrevoTransactionalEmail(apiKey, from, input, false);
+    if (fallbackAttempt.ok) return true;
+    if (fallbackAttempt.status > 0) {
+      logger.error(
+        {
+          status: fallbackAttempt.status,
+          body: fallbackAttempt.bodyText.slice(0, 500),
+          to: input.to,
+          subject: input.subject,
+        },
+        'Brevo API inline fallback send failed',
+      );
+    }
+  }
+
+  return false;
 }
 
 async function sendViaSmtp(input: SendEmailInput, config: SmtpConfig): Promise<boolean> {
@@ -213,7 +263,18 @@ async function sendViaSmtp(input: SendEmailInput, config: SmtpConfig): Promise<b
 export async function sendTransactionalEmail(input: SendEmailInput): Promise<boolean> {
   // Prefer Brevo HTTPS API on cloud hosts — Render often blocks outbound SMTP :587/:465.
   if (isBrevoApiConfigured()) {
-    return sendViaBrevoApi(input);
+    const sentViaBrevo = await sendViaBrevoApi(input);
+    if (sentViaBrevo) return true;
+
+    const smtpFallback = getSmtpConfig();
+    if (smtpFallback) {
+      logger.warn(
+        { to: input.to, subject: input.subject },
+        'Brevo API send failed — falling back to configured SMTP transport',
+      );
+      return sendViaSmtp(input, smtpFallback);
+    }
+    return false;
   }
 
   const config = getSmtpConfig();

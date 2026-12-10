@@ -19,6 +19,7 @@ export const pointRulesService = {
     label: string;
     description?: string;
     points: number;
+    xpAmount?: number;
     category?: string;
     isActive?: boolean;
     cooldownSec?: number;
@@ -33,6 +34,7 @@ export const pointRulesService = {
         label: input.label,
         description: input.description,
         points: input.points,
+        ...(input.xpAmount !== undefined ? { xpAmount: input.xpAmount } : {}),
         category: input.category,
         isActive: input.isActive,
         cooldownSec: input.cooldownSec,
@@ -46,6 +48,7 @@ export const pointRulesService = {
     label: string;
     description: string;
     points: number;
+    xpAmount: number;
     category: string;
     isActive: boolean;
     cooldownSec: number;
@@ -64,6 +67,7 @@ export const pointRulesService = {
       'label',
       'description',
       'points',
+      'xpAmount',
       'category',
       'isActive',
       'cooldownSec',

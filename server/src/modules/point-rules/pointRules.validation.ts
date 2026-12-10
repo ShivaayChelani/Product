@@ -5,6 +5,7 @@ export const createRuleSchema = z.object({
   label: z.string().min(1),
   description: z.string().optional(),
   points: z.number().int().min(0),
+  xpAmount: z.number().int().min(0).optional(),
   category: z.string().optional(),
   isActive: z.boolean().optional(),
   cooldownSec: z.number().int().min(0).optional(),

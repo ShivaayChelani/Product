@@ -295,4 +295,39 @@ describe('email.service Brevo template payload', () => {
     const payload = sendMail.mock.calls[0][0];
     expect(payload.html).toBe('<p>Local html</p>');
   });
+
+  it('falls back to inline HTML via Brevo API when template send fails with 400/404', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        text: async () => '{"code":"invalid_parameter","message":"Template not found or inactive"}',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({ messageId: 'brevo-inline-fallback-1' }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const ok = await sendTransactionalEmail({
+      to: 'traveler@example.com',
+      subject: 'PalSafar — Verify your email',
+      text: 'Code: ABCD2345',
+      html: '<p>Code: ABCD2345</p>',
+      templateId: 2,
+      params: { code: 'ABCD2345', appUrl: 'https://app.example.com' },
+    });
+
+    expect(ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstBody = JSON.parse(fetchMock.mock.calls[0][1].body);
+    const secondBody = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(firstBody.templateId).toBe(2);
+    expect(secondBody.templateId).toBeUndefined();
+    expect(secondBody.subject).toBe('PalSafar — Verify your email');
+    expect(secondBody.htmlContent).toBe('<p>Code: ABCD2345</p>');
+    vi.unstubAllGlobals();
+  });
 });

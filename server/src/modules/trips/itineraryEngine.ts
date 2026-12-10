@@ -1386,16 +1386,10 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
     // Cluster-value day assignment: best geographic experience per day,
     // not angular round-robin / highest-rating-first.
     const planningDays = params.regenerateDayNumber ? 1 : params.days;
-    // Balance stops across multi-day trips so earlier days don't hoard the pool
-    // and leave the final day with only 1-2 stops.
-    const totalAvailableInPool = clusterPool.length;
-    const balancedDailyCap = (!params.regenerateDayNumber && params.days > 1 && totalAvailableInPool <= params.days * paceConfig.stopsPerDay)
-      ? Math.max(2, Math.ceil(totalAvailableInPool / params.days))
-      : paceConfig.stopsPerDay;
 
     const { days: clusteredDays, plannedDays } = assignDaysByClusterValue(clusterPool, {
       days: planningDays,
-      maxStopsPerDay: balancedDailyCap,
+      maxStopsPerDay: paceConfig.stopsPerDay,
       maxMinutesPerDay: paceConfig.maxMinutesPerDay,
       origin: params.startLocation
         ? { lat: params.startLocation.latitude, lng: params.startLocation.longitude }

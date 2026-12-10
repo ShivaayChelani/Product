@@ -6,7 +6,11 @@ import {
   findUnexpectedPrivilegedFields,
 } from '../shared/security/fieldSecurity';
 
-export const validate = (schema: ZodSchema, source: 'body' | 'query' | 'params' = 'body') => {
+export const validate = (
+  schema: ZodSchema,
+  source: 'body' | 'query' | 'params' = 'body',
+  options?: { stripPrivilegedFields?: boolean },
+) => {
   return (req: Request, _res: Response, next: NextFunction) => {
     try {
       const payload = req[source];
@@ -15,11 +19,11 @@ export const validate = (schema: ZodSchema, source: 'body' | 'query' | 'params' 
         throw new ApiError(400, `Forbidden property "${prototypeKey}" in request ${source}.`);
       }
 
-      if (source === 'body' && payload && typeof payload === 'object') {
+      if (source === 'body' && payload && typeof payload === 'object' && !options?.stripPrivilegedFields) {
         const privilegedFields = findUnexpectedPrivilegedFields(payload, schema);
         if (privilegedFields.length > 0) {
           throw new ApiError(
-            403,
+            400,
             `Unexpected protected field(s) in request body: ${privilegedFields.join(', ')}`,
           );
         }
