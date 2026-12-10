@@ -234,6 +234,7 @@ export default function MapEventDetailCard({
               <Text style={styles.travelText}>
                 {formatDriveDistanceMeters(travelTime!.distanceMeters)} ·{' '}
                 {formatTravelTimeLabel(travelTime!)}
+                {travelTime!.source === 'fallback' ? ' (Est.)' : ''}
               </Text>
             </>
           )}

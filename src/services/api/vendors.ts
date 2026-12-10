@@ -159,6 +159,8 @@ export interface VerifyVendorInput {
   rejectionReason?: string;
 }
 
+let mapListInFlight: Promise<any> | null = null;
+
 export const vendorsApi = {
   async list(query?: VendorListQuery) {
     const params = new URLSearchParams();
@@ -336,7 +338,16 @@ export const vendorsApi = {
 
   async listForMap(search?: string) {
     const q = search?.trim();
-    const qs = q ? `?search=${encodeURIComponent(q)}` : '';
+    if (!q) {
+      if (mapListInFlight) return mapListInFlight;
+      mapListInFlight = apiClient
+        .get<Vendor[]>(API_CONFIG.endpoints.vendors.mapList)
+        .finally(() => {
+          mapListInFlight = null;
+        });
+      return mapListInFlight;
+    }
+    const qs = `?search=${encodeURIComponent(q)}`;
     return apiClient.get<Vendor[]>(
       `${API_CONFIG.endpoints.vendors.mapList}${qs}`,
     );
@@ -530,3 +541,5 @@ export const vendorsApi = {
     return apiClient.get<any>(API_CONFIG.endpoints.vendors.offerAnalytics(id));
   },
 };
+
+export const vendorsService = vendorsApi;

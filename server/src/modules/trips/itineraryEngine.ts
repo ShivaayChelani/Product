@@ -148,17 +148,28 @@ export const PACE_CONFIG: Record<TravelPace, { stopsPerDay: number; maxMinutesPe
 
 /** Interest label (as sent by the mobile form) -> matching category/tag keywords. */
 export const INTEREST_CATEGORY_MAP: Record<string, string[]> = {
-  temples: ['temple', 'mosque', 'church', 'gurudwara'],
+  temples: ['temple', 'mosque', 'church', 'gurudwara', 'spiritual', 'religious'],
+  spiritual: ['temple', 'mosque', 'church', 'gurudwara', 'ghat', 'spiritual', 'religious'],
   heritage: ['fort', 'palace', 'monument', 'museum', 'heritage'],
   history: ['fort', 'palace', 'monument', 'museum', 'heritage', 'temple'],
+  museums: ['museum', 'heritage', 'cultural', 'gallery', 'palace'],
   waterfalls: ['waterfall'],
+  wildlife: ['wildlife', 'safari', 'sanctuary', 'reserve', 'park', 'forest', 'nature'],
+  beaches: ['beach', 'coast', 'seafront', 'promenade', 'viewpoint'],
+  beach: ['beach', 'coast', 'seafront', 'promenade'],
   nature: [
     'waterfall', 'lake', 'park', 'wildlife', 'garden', 'hill', 'valley',
-    'dam', 'reservoir', 'riverfront', 'nature', 'forest', 'viewpoint',
+    'dam', 'reservoir', 'riverfront', 'nature', 'forest', 'viewpoint', 'beach',
   ],
-  food: ['market', 'restaurant', 'street food', 'cafe', 'food'],
-  adventure: ['waterfall', 'park', 'trek', 'trekking', 'wildlife', 'adventure'],
-  shopping: ['market', 'shopping', 'bazaar'],
+  food: ['market', 'restaurant', 'street food', 'cafe', 'food', 'bazaar'],
+  cafes: ['cafe', 'coffee', 'bakery', 'bistro', 'restaurant', 'market'],
+  cafe: ['cafe', 'coffee', 'bakery', 'bistro', 'restaurant'],
+  adventure: ['waterfall', 'park', 'trek', 'trekking', 'wildlife', 'adventure', 'hill'],
+  shopping: ['market', 'shopping', 'bazaar', 'mall'],
+  markets: ['market', 'shopping', 'bazaar'],
+  architecture: ['fort', 'palace', 'monument', 'temple', 'church', 'mosque', 'heritage'],
+  photography: ['viewpoint', 'fort', 'palace', 'lake', 'beach', 'ghat', 'waterfall', 'monument'],
+  wellness: ['garden', 'park', 'lake', 'spiritual', 'temple', 'nature'],
   'hidden gems': [],
   hidden_gems: [],
   'local culture': ['museum', 'market', 'monument', 'palace', 'ghat', 'temple', 'religious', 'spiritual', 'cultural'],
@@ -180,6 +191,40 @@ function averageSpeedKmh(transportation?: string[]): number {
   if (modes.includes('FLIGHT')) return 60;
   if (modes.includes('CAR')) return 35;
   return DEFAULT_SPEED_KMH;
+}
+
+/**
+ * Realistic urban stop-to-stop transition time from straight-line Haversine km.
+ * Accounts for city road detour (~1.35x vs straight line), city traffic speed
+ * (~20 km/h inside cities), and real exit/parking/entry walk buffer, rounded
+ * cleanly to practical 5-minute increments (e.g. 2.6 km -> 20 min, 0.9 km -> 15 min).
+ */
+export function estimateLegTransitionMinutes(distanceKm: number, transportation?: string[]): number {
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0) return 5;
+  const modes = (transportation || []).map((t) => t.toUpperCase());
+
+  let roadFactor = 1.35;
+  let speedKmh = distanceKm <= 6 ? 20 : 26;
+  let bufferMins = distanceKm < 0.3 ? 5 : 8;
+
+  if (modes.includes('WALKING')) {
+    roadFactor = 1.25;
+    speedKmh = 4.5;
+    bufferMins = 4;
+  } else if (modes.includes('BIKE')) {
+    roadFactor = 1.3;
+    speedKmh = distanceKm <= 6 ? 18 : 24;
+    bufferMins = 6;
+  } else if (modes.includes('TRAIN') || modes.includes('FLIGHT')) {
+    roadFactor = 1.35;
+    speedKmh = distanceKm <= 6 ? 20 : 32;
+    bufferMins = 10;
+  }
+
+  const roadKm = distanceKm * roadFactor;
+  const raw = (roadKm / speedKmh) * 60 + bufferMins;
+  const minFloor = distanceKm < 0.25 ? 5 : 10;
+  return Math.max(minFloor, Math.ceil(raw / 5) * 5);
 }
 
 /**
@@ -588,6 +633,7 @@ async function collectCandidates(
   centroid: { lat: number; lng: number },
   excludeIds: Set<string>,
   centroidTrusted: boolean,
+  targetMinCount: number = 8,
 ) {
   const dest = canonicalizeDestination(destination) || destination.trim();
   const exclude = Array.from(excludeIds);
@@ -599,6 +645,15 @@ async function collectCandidates(
     ...(exclude.length ? { id: { notIn: exclude } } : {}),
   };
 
+  // Order by curated priority & popularity first so large metros (Mumbai, Delhi,
+  // Jaipur) always surface iconic landmarks instead of arbitrary neighborhood rows.
+  const placeOrderBy = [
+    { editorialPriority: 'desc' as const },
+    { popularityScore: 'desc' as const },
+    { rating: 'desc' as const },
+    { reviewCount: 'desc' as const },
+  ];
+
   // Exact city/state first — this is the accuracy gate for "places asked".
   const byExact = await prisma.place.findMany({
     where: {
@@ -609,11 +664,12 @@ async function collectCandidates(
       ],
     },
     select: PLACE_SELECT,
-    take: 100,
+    orderBy: placeOrderBy,
+    take: 250,
   });
 
   const exact = dedupeByLocation(byExact).filter((p) => placeBelongsToDestination(p, dest));
-  if (exact.length >= 8) {
+  if (exact.length >= Math.max(targetMinCount, 8)) {
     return centroidTrusted
       ? exact.filter((p) => p.latitude != null && p.longitude != null
         && haversineKm(centroid.lat, centroid.lng, p.latitude, p.longitude) <= radiusKm)
@@ -630,11 +686,12 @@ async function collectCandidates(
       ],
     },
     select: PLACE_SELECT,
-    take: 100,
+    orderBy: placeOrderBy,
+    take: 150,
   });
 
   let combined = dedupeByLocation([...exact, ...bySoft]).filter((p) => placeBelongsToDestination(p, dest));
-  if (combined.length >= 6) {
+  if (combined.length >= Math.max(targetMinCount, 6)) {
     return centroidTrusted
       ? combined.filter((p) => p.latitude != null && p.longitude != null
         && haversineKm(centroid.lat, centroid.lng, p.latitude, p.longitude) <= radiusKm)
@@ -665,8 +722,8 @@ async function collectCandidates(
   const radiusKept = byRadius.filter((p) => {
     if (p.latitude == null || p.longitude == null) return false;
     if (haversineKm(centroid.lat, centroid.lng, p.latitude, p.longitude) > radiusKm) return false;
-    // Prefer places that still belong to the destination; allow nearby only for thin catalogs.
-    return placeBelongsToDestination(p, dest) || combined.length < 4;
+    // Prefer places that still belong to the destination; allow nearby when destination pool is thin.
+    return placeBelongsToDestination(p, dest) || combined.length < targetMinCount;
   });
 
   combined = dedupeByLocation([...combined, ...radiusKept]);
@@ -767,6 +824,8 @@ function scoreCandidate(
     latitude: number;
     longitude: number;
     rating: number | null;
+    reviewCount?: number | null;
+    editorialPriority?: number | null;
     popularityScore: number | null;
     hiddenGemScore: number | null;
   },
@@ -779,7 +838,9 @@ function scoreCandidate(
 ): number {
   let score = 0;
   score += matchesInterests(place, interests) ? 0.35 : 0.08;
-  score += Math.min(1, (place.rating ?? 3) / 5) * 0.2;
+  score += Math.min(1, (place.rating ?? 3) / 5) * 0.22;
+  score += Math.min(0.18, Math.log10((place.reviewCount ?? 0) + 1) * 0.05);
+  score += Math.max(0, ((place.editorialPriority ?? 3) - 3)) * 0.14;
 
   const popularity = Math.min(1, (place.popularityScore ?? 20) / 100);
   score += avoidCrowded ? (1 - popularity) * 0.15 : popularity * 0.15;
@@ -787,7 +848,7 @@ function scoreCandidate(
   if (wantsHiddenGems) score += Math.min(1, (place.hiddenGemScore ?? 0) / 100) * 0.25;
 
   const distKm = haversineKm(centroid.lat, centroid.lng, place.latitude, place.longitude);
-  score += Math.max(0, 1 - distKm / Math.max(radiusKm, 1)) * 0.2;
+  score += Math.max(0, 1 - distKm / Math.max(radiusKm, 1)) * 0.18;
 
   // Hard accuracy boost: places that truly belong to the asked destination.
   if (placeBelongsToDestination(place, destination)) score += 0.35;
@@ -796,6 +857,30 @@ function scoreCandidate(
   if (dest && city === dest) score += 0.15;
 
   return score;
+}
+
+const NOISE_FILLER_NAME_RE =
+  /\b(playground|play\s*ground|dog park|school ground|colony park|society|apartment|krida|kirdangan|nana[\s-]?nani park|common ground|bmc park|mcgm)\b/i;
+
+/**
+ * Residential society parks and unrated street-corner OSM imports overwhelm
+ * big-city catalogs (300+ rows). Drop obvious non-tourist noise when enough
+ * genuine sightseeing stops exist.
+ */
+function isLowValueNeighborhoodFiller(place: {
+  name: string;
+  editorialPriority?: number | null;
+  rating: number | null;
+  reviewCount?: number | null;
+  popularityScore: number | null;
+}): boolean {
+  if ((place.editorialPriority ?? 3) >= 4) return false;
+  if ((place.rating ?? 0) >= 4.0 && (place.reviewCount ?? 0) > 0) return false;
+  if ((place.popularityScore ?? 0) >= 35) return false;
+  const trimmed = place.name.trim();
+  if (NOISE_FILLER_NAME_RE.test(trimmed)) return true;
+  if (/^(garden|park|ground|mandir|masjid|temple)$/i.test(trimmed)) return true;
+  return false;
 }
 
 /** Suggest verified nearby cities when the destination has too few places. */
@@ -908,7 +993,7 @@ export function buildReason(place: CandidatePlace, interests: string[], _distanc
   return reason ? `${reason}.` : `A ${label.toLowerCase()} worth a stop.`;
 }
 
-/** Day title from actual destination + cluster highlights — never a stale city template. */
+/** Day title from actual destination + cluster highlights & experience mix. */
 export function buildDayTheme(
   destination: string,
   places: Array<{ name: string; category: string; editorialPriority?: number; rating?: number | null }>,
@@ -917,24 +1002,51 @@ export function buildDayTheme(
   if (!places.length) return `${destLabel} Free Day`;
 
   const shortName = (name: string) => {
-    const cleaned = name.replace(/\b(Temple|Mandir|Fort|Falls|Palace|Museum|Ghat)\b/gi, '').trim();
-    return (cleaned || name).split(/\s+/).slice(0, 2).join(' ');
+    const cleaned = name
+      .replace(/\b(Temple|Mandir|Fort|Falls|Palace|Museum|Ghat|Dargah|Cathedral)\b/gi, '')
+      .trim() || name;
+    const words = cleaned.split(/\s+/);
+    if (words.length >= 3 && /^(of|the|at|in|and|de|ki|ka|ke)$/i.test(words[1])) {
+      return words.slice(0, 3).join(' ');
+    }
+    const two = words.slice(0, 2);
+    if (two.length === 2 && /^(of|the|at|in|and|de|ki|ka|ke)$/i.test(two[1])) {
+      return two[0];
+    }
+    return two.join(' ');
   };
 
   const highlights = places
-    .filter((p) => (p.editorialPriority ?? 0) >= 5 || (p.rating ?? 0) >= 4.5)
+    .filter((p) => (p.editorialPriority ?? 0) >= 5 || (p.rating ?? 0) >= 4.4)
     .map((p) => shortName(p.name));
 
+  // Derive top 1-2 crisp single-word human experience labels across stops.
+  const vibeMap: Array<[RegExp, string]> = [
+    [/fort|palace|heritage|monument/i, 'Heritage'],
+    [/museum|cultural|gallery/i, 'Museums'],
+    [/beach|viewpoint|lake|ghat|riverfront/i, 'Coastline'],
+    [/temple|mosque|church|gurudwara|spiritual|religious/i, 'Shrines'],
+    [/market|shopping|bazaar|food|cafe/i, 'Markets'],
+    [/waterfall|nature|wildlife|park|garden|trek/i, 'Nature'],
+  ];
+  const vibes: string[] = [];
+  for (const p of places) {
+    const cat = p.category || '';
+    const match = vibeMap.find(([re]) => re.test(cat));
+    if (match && !vibes.includes(match[1])) {
+      vibes.push(match[1]);
+      if (vibes.length >= 2) break;
+    }
+  }
+  const vibeText = vibes.join(' & ') || 'City Exploration';
+
   if (highlights.length >= 2) {
-    return `${highlights[0]} & ${destLabel} Highlights`;
+    return `${highlights[0]}, ${highlights[1]} · ${vibeText}`;
   }
   if (highlights.length === 1) {
-    return `${highlights[0]} & ${destLabel}`;
+    return `${highlights[0]} · ${vibeText}`;
   }
-
-  const cat = (places[0].category || 'sightseeing').toLowerCase();
-  const catLabel = cat.charAt(0).toUpperCase() + cat.slice(1);
-  return `${destLabel} ${catLabel} & Local Sightseeing`;
+  return `${destLabel} ${vibeText}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1063,13 +1175,14 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
 
   // Text/name matches can live far away — always keep the itinerary geographically
   // coherent around a trusted destination centroid.
-  const rawCandidatesUnfiltered = await collectCandidates(destination, centroid, pinnedIds, centroidTrusted);
+  const rawCandidatesUnfiltered = await collectCandidates(destination, centroid, pinnedIds, centroidTrusted, totalSlotsWanted);
+  const exactCount = rawCandidatesUnfiltered.filter((x) => placeBelongsToDestination(x, destination)).length;
   const rawCandidates = centroidTrusted
     ? rawCandidatesUnfiltered.filter(
         (p) => p.latitude != null && p.longitude != null
           && haversineKm(centroid.lat, centroid.lng, p.latitude, p.longitude) <= radiusKm
           && (placeBelongsToDestination(p, destination)
-            || rawCandidatesUnfiltered.filter((x) => placeBelongsToDestination(x, destination)).length < 4),
+            || exactCount < Math.max(totalSlotsWanted, 6)),
       )
     : rawCandidatesUnfiltered.filter((p) => placeBelongsToDestination(p, destination));
 
@@ -1082,7 +1195,7 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
     return pinnedLocationKeys.some((pl) => pl.key === key && haversineKm(pl.lat, pl.lng, p.latitude as number, p.longitude as number) < 0.3);
   };
 
-  const scoredCandidates: CandidatePlace[] = rawCandidates
+  const allScoredCandidates: CandidatePlace[] = rawCandidates
     .filter((p) => p.latitude !== null && p.longitude !== null)
     .filter((p) => !isDuplicateOfPinned(p))
     .filter((p) => passesHardFilters(p, params))
@@ -1106,6 +1219,13 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
       if (priorityDiff !== 0) return priorityDiff;
       return b.score - a.score;
     });
+
+  // Drop unrated OSM residential noise when real tourist attractions can cover the trip.
+  const withoutNoise = allScoredCandidates.filter((p) => !isLowValueNeighborhoodFiller(p));
+  const scoredCandidates =
+    withoutNoise.length >= Math.max(totalSlotsWanted + 4, params.days * 3)
+      ? withoutNoise
+      : allScoredCandidates;
 
   // Hand-picked places (checkbox selection) become the itinerary by default.
   // Prompt-resolved must-visit pins are NOT selected-only: AI still fills
@@ -1266,9 +1386,16 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
     // Cluster-value day assignment: best geographic experience per day,
     // not angular round-robin / highest-rating-first.
     const planningDays = params.regenerateDayNumber ? 1 : params.days;
+    // Balance stops across multi-day trips so earlier days don't hoard the pool
+    // and leave the final day with only 1-2 stops.
+    const totalAvailableInPool = clusterPool.length;
+    const balancedDailyCap = (!params.regenerateDayNumber && params.days > 1 && totalAvailableInPool <= params.days * paceConfig.stopsPerDay)
+      ? Math.max(2, Math.ceil(totalAvailableInPool / params.days))
+      : paceConfig.stopsPerDay;
+
     const { days: clusteredDays, plannedDays } = assignDaysByClusterValue(clusterPool, {
       days: planningDays,
-      maxStopsPerDay: paceConfig.stopsPerDay,
+      maxStopsPerDay: balancedDailyCap,
       maxMinutesPerDay: paceConfig.maxMinutesPerDay,
       origin: params.startLocation
         ? { lat: params.startLocation.latitude, lng: params.startLocation.longitude }
@@ -1311,6 +1438,41 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
     const day = clusteredDays[i] || [];
     return day.map((c) => byId.get(c.id)).filter((p): p is CandidatePlace => !!p);
   });
+
+  // Guarantee: if any day is empty, populate it from allChosen or destination catalog so no days are left blank
+  if (!regenDay && params.days > 1) {
+    const assignedIds = new Set(dayBuckets.flat().map((p) => p.id));
+    // 1. First pool: unassigned places from allChosen
+    const unassigned: CandidatePlace[] = allChosen.filter((p) => !assignedIds.has(p.id));
+
+    // 2. Fallback pool: if allChosen ran out (e.g. filtered by interest), draw from verified destination catalog
+    const catalogFallback = scoredCandidates.filter(
+      (p) => !assignedIds.has(p.id) && !budgetExcludedIds.has(p.id) && !unassigned.some((u) => u.id === p.id),
+    );
+    unassigned.push(...catalogFallback);
+
+    for (let i = 0; i < params.days; i++) {
+      if (dayBuckets[i].length === 0 && unassigned.length > 0) {
+        const anchor = unassigned[0];
+        const remainingEmpty = dayBuckets.slice(i).filter((b) => b.length === 0).length;
+        const countToTake = Math.min(
+          paceConfig.stopsPerDay,
+          Math.max(2, Math.ceil(unassigned.length / Math.max(1, remainingEmpty))),
+        );
+        const sorted = unassigned
+          .slice()
+          .sort((a, b) => haversineKm(anchor.latitude, anchor.longitude, a.latitude, a.longitude) - haversineKm(anchor.latitude, anchor.longitude, b.latitude, b.longitude));
+        const clusterStops = sorted.slice(0, countToTake);
+        dayBuckets[i] = clusterStops;
+        for (const s of clusterStops) {
+          assignedIds.add(s.id);
+          const idx = unassigned.findIndex((u) => u.id === s.id);
+          if (idx >= 0) unassigned.splice(idx, 1);
+        }
+      }
+    }
+  }
+
   const plannedByDay = new Map(
     plannedDays.map((pd) => [regenDay || pd.dayNumber, pd]),
   );
@@ -1344,7 +1506,9 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
     let prevPlace: CandidatePlace | null = null;
     const dayDate = params.startDate ? new Date(params.startDate.getTime() + dayIdx * 86400000) : null;
 
-    for (const place of ordered) {
+    let lunchBreakTaken = false;
+    for (let stopIdx = 0; stopIdx < ordered.length; stopIdx++) {
+      const place = ordered[stopIdx];
       // Keep every stop the zone planner already chose. Dropping unpinned
       // leftovers here is what collapsed Bhedaghat days to two 90-minute
       // waterfalls even after the cluster was packed.
@@ -1359,7 +1523,7 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
         if (params.avoid.includes('LONG_TRAVEL') && distanceFromPrev > 25 && !place.isPinned) {
           continue;
         }
-        travelMinutes = Math.max(5, Math.round((distanceFromPrev / transportSpeed) * 60));
+        travelMinutes = estimateLegTransitionMinutes(distanceFromPrev, params.transportation);
         totalDistanceKm += distanceFromPrev;
       } else {
         travelMinutes = 10; // buffer from day start / hotel
@@ -1367,6 +1531,23 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
 
       // Arrive after finishing previous stop + travel; never jump backward to a slot base.
       let startMinutes = currentClock + travelMinutes;
+
+      // Human pacing: reserve a 45-min midday lunch window when transitioning across
+      // 12:45-13:45 on a multi-stop day, as long as the stop remains open afterward.
+      const isNaturalLunchTransition =
+        !lunchBreakTaken
+        && currentOrder >= 1
+        && stopIdx < ordered.length
+        && ordered.length >= 3
+        && startMinutes >= 12 * 60 + 45
+        && startMinutes <= 13 * 60 + 45;
+      if (isNaturalLunchTransition) {
+        const afterLunch = startMinutes + 45;
+        if (isPlaceOpenAt(place.openingHours, dayDate, afterLunch % 1440) !== false) {
+          startMinutes = afterLunch;
+          lunchBreakTaken = true;
+        }
+      }
 
       const openState = isPlaceOpenAt(place.openingHours, dayDate, startMinutes % 1440);
       if (openState === false) {
@@ -1405,12 +1586,17 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
       const planned = plannedByDay.get(dayNumber);
       const isRegionAnchor = planned?.regionAnchorId === place.id;
       const baseReason = buildReason(place, params.interests, distanceFromPrev);
+      const paceTip = slot === 'MORNING'
+        ? 'best explored early while crowds are lighter'
+        : slot === 'EVENING'
+          ? 'timed nicely for golden hour and evening vibes'
+          : 'well placed for an unhurried afternoon visit';
       const journeyReason = isRegionAnchor
-        ? `Regional anchor for day ${dayNumber}`
+        ? `Main highlight for Day ${dayNumber} — ${paceTip}`
         : currentOrder === 0
-          ? `Day start near ${planned?.dayStart.label || 'origin'}`
+          ? `Great morning opener near ${planned?.dayStart.label || 'your base'} — ${paceTip}`
           : distanceFromPrev != null && distanceFromPrev <= 12
-            ? `Nearby in the same region (${distanceFromPrev.toFixed(1)} km)`
+            ? `${distanceFromPrev.toFixed(1)} km (~${travelMinutes} min) from ${prevPlace?.name || 'previous stop'} — ${paceTip}`
             : null;
       const reason = journeyReason
         ? `${journeyReason}. ${baseReason}`

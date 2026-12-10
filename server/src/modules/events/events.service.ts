@@ -14,6 +14,7 @@ import {
   buildEventSlug,
   EVENT_INCLUDE,
   isEventPubliclyVisible,
+  isTestOrQaTitle,
   mapEventRow,
   MODERATION_TRANSITIONS,
   type EventWithRelations,
@@ -762,6 +763,10 @@ export const eventsService = {
       throw new ApiError(409, `Event is already ${existing.status.toLowerCase()}.`);
     }
     this.assertTransition(existing.status, EventStatus.APPROVED);
+
+    if (isTestOrQaTitle(existing.title)) {
+      throw new ApiError(400, 'Test, QA, or placeholder events cannot be approved in production.');
+    }
 
     const coord = validateCoordinatePair(existing.latitude, existing.longitude);
     if (!coord) {

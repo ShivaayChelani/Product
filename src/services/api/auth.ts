@@ -100,6 +100,24 @@ export interface LoginInput {
   password: string;
 }
 
+function unwrapAuthPayload<T = any>(res: any): T {
+  if (!res || typeof res !== 'object') return res as T;
+  let candidate = res.data !== undefined ? res.data : res;
+  if (
+    candidate &&
+    typeof candidate === 'object' &&
+    candidate.data !== undefined &&
+    !candidate.accessToken &&
+    !candidate.token &&
+    !candidate.requiresLegalAcceptance &&
+    !candidate.requiresEmailVerification &&
+    !candidate.requiresEmailCompletion
+  ) {
+    candidate = candidate.data;
+  }
+  return candidate as T;
+}
+
 export const authApi = {
   async register(input: RegisterInput) {
     // Pass the complete payload including legal acceptance fields — backend validates all fields
@@ -119,7 +137,7 @@ export const authApi = {
     try {
       const res = await apiClient.post<RegisterPendingResponse | LoginResponse>(path, payload);
 
-      const data = res.data as RegisterPendingResponse & Partial<LoginResponse>;
+      const data = unwrapAuthPayload<any>(res);
       if (data?.requiresEmailVerification) {
         return {
           requiresEmailVerification: true as const,
@@ -129,10 +147,15 @@ export const authApi = {
       }
 
       // Legacy: immediate session (should not happen for new register flow)
-      if (data?.accessToken) {
-        await apiClient.setToken(data.accessToken);
-        if (data.refreshToken) await apiClient.setRefreshToken(data.refreshToken);
-        return { requiresEmailVerification: false as const, session: data as LoginResponse };
+      const accessToken = data?.accessToken || data?.token;
+      if (accessToken) {
+        await apiClient.setToken(accessToken);
+        const refreshToken = data?.refreshToken || data?.refresh_token;
+        if (refreshToken) await apiClient.setRefreshToken(refreshToken);
+        return {
+          requiresEmailVerification: false as const,
+          session: { ...(typeof data === 'object' ? data : {}), accessToken, refreshToken } as LoginResponse,
+        };
       }
 
       throw new Error('Unexpected registration response.');
@@ -156,18 +179,25 @@ export const authApi = {
       API_CONFIG.endpoints.auth.verifyRegisterEmail,
       { email, token },
     );
-    const data = res.data;
-    if (!data?.accessToken) {
+    const data = unwrapAuthPayload<any>(res);
+    const accessToken = data?.accessToken || data?.token;
+    if (!accessToken) {
       throw new Error('Verification succeeded but no access token was returned.');
     }
-    await apiClient.setToken(data.accessToken);
-    if (data.refreshToken) await apiClient.setRefreshToken(data.refreshToken);
-    return data;
+    const refreshToken = data?.refreshToken || data?.refresh_token || '';
+    const loginData: LoginResponse = {
+      ...(typeof data === 'object' ? data : {}),
+      accessToken,
+      refreshToken,
+    };
+    await apiClient.setToken(accessToken);
+    if (refreshToken) await apiClient.setRefreshToken(refreshToken);
+    return loginData;
   },
 
   async resendRegisterOtp(email: string) {
     const res = await apiClient.post<any>(API_CONFIG.endpoints.auth.resendRegisterOtp, { email });
-    return res.data;
+    return unwrapAuthPayload(res);
   },
 
   async login(input: LoginInput) {
@@ -175,15 +205,22 @@ export const authApi = {
       API_CONFIG.endpoints.auth.login,
       input,
     );
-    const data = res.data;
-    if (!data?.accessToken) {
+    const data = unwrapAuthPayload<any>(res);
+    const accessToken = data?.accessToken || data?.token;
+    if (!accessToken) {
       throw new Error('Login succeeded but no access token was returned. Please try again.');
     }
-    await apiClient.setToken(data.accessToken);
-    if (data.refreshToken) {
-      await apiClient.setRefreshToken(data.refreshToken);
+    const refreshToken = data?.refreshToken || data?.refresh_token || '';
+    const loginData: LoginResponse = {
+      ...(typeof data === 'object' ? data : {}),
+      accessToken,
+      refreshToken,
+    };
+    await apiClient.setToken(accessToken);
+    if (refreshToken) {
+      await apiClient.setRefreshToken(refreshToken);
     }
-    return data;
+    return loginData;
   },
 
   /**
@@ -197,20 +234,31 @@ export const authApi = {
       API_CONFIG.endpoints.auth.google,
       input,
     );
-    const data = res.data;
+    const data = unwrapAuthPayload<any>(res);
 
     // Phase 1: new account needs legal acceptance — return the signal to the caller
-    if (data && 'requiresLegalAcceptance' in data && (data as GoogleLoginRequiresLegal).requiresLegalAcceptance) {
-      return data as GoogleLoginRequiresLegal;
+    const requiresLegal =
+      (data && typeof data === 'object' && ('requiresLegalAcceptance' in data && data.requiresLegalAcceptance)) ||
+      (res && typeof res === 'object' && ('requiresLegalAcceptance' in res && (res as any).requiresLegalAcceptance));
+
+    if (requiresLegal) {
+      return { requiresLegalAcceptance: true };
     }
 
-    const loginData = data as LoginResponse;
-    if (!loginData?.accessToken) {
+    const accessToken = data?.accessToken || data?.token || (res as any)?.accessToken || (res as any)?.token;
+    if (!accessToken) {
       throw new Error('Google Login succeeded but no access token was returned.');
     }
-    await apiClient.setToken(loginData.accessToken);
-    if (loginData.refreshToken) {
-      await apiClient.setRefreshToken(loginData.refreshToken);
+    const refreshToken =
+      data?.refreshToken || data?.refresh_token || (res as any)?.refreshToken || (res as any)?.refresh_token || '';
+    const loginData: LoginResponse = {
+      ...(typeof data === 'object' ? data : {}),
+      accessToken,
+      refreshToken,
+    };
+    await apiClient.setToken(accessToken);
+    if (refreshToken) {
+      await apiClient.setRefreshToken(refreshToken);
     }
     return loginData;
   },
@@ -220,7 +268,8 @@ export const authApi = {
       API_CONFIG.endpoints.auth.apple,
       input,
     );
-    const outcome = classifyAppleServerPayload(res.data);
+    const payload = unwrapAuthPayload<any>(res);
+    const outcome = classifyAppleServerPayload(payload);
 
     if (outcome.type === 'email_completion') {
       return { requiresEmailCompletion: true };
@@ -232,13 +281,20 @@ export const authApi = {
       return { requiresLegalAcceptance: true };
     }
 
-    const loginData = res.data as LoginResponse;
-    if (!loginData?.accessToken) {
+    const accessToken = payload?.accessToken || payload?.token || (res as any)?.accessToken || (res as any)?.token;
+    if (!accessToken) {
       throw new Error('Apple Login succeeded but no access token was returned.');
     }
-    await apiClient.setToken(loginData.accessToken);
-    if (loginData.refreshToken) {
-      await apiClient.setRefreshToken(loginData.refreshToken);
+    const refreshToken =
+      payload?.refreshToken || payload?.refresh_token || (res as any)?.refreshToken || (res as any)?.refresh_token || '';
+    const loginData: LoginResponse = {
+      ...(typeof payload === 'object' ? payload : {}),
+      accessToken,
+      refreshToken,
+    };
+    await apiClient.setToken(accessToken);
+    if (refreshToken) {
+      await apiClient.setRefreshToken(refreshToken);
     }
     return loginData;
   },

@@ -45,6 +45,12 @@
 
 # react-native-image-picker
 -keep class com.imagepicker.** { *; }
+-keepclassmembers class com.imagepicker.** { *; }
+
+# Preserve native JNI methods for React Native JSI/Hermes bridges
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
 
 # react-native-geolocation-service
 -keep class com.agontuk.RNFusedLocation.** { *; }

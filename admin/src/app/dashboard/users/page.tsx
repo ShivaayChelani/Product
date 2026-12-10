@@ -14,6 +14,7 @@ import DataTable from "@/components/DataTable";
 import type { Column } from "@/components/DataTable";
 import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import PromptDialog from "@/components/PromptDialog";
 import GrantSubscriptionModal from "@/components/GrantSubscriptionModal";
 import PageHeader from "@/components/ui/PageHeader";
 import Drawer from "@/components/ui/Drawer";
@@ -245,6 +246,22 @@ export default function UsersPage() {
     variant: "primary" | "danger";
     action: () => Promise<void>;
   }>({ open: false, title: "", message: "", variant: "primary", action: async () => {} });
+
+  const [promptDialog, setPromptDialog] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    label: string;
+    placeholder: string;
+    onConfirm: (reason: string) => Promise<void>;
+  }>({
+    open: false,
+    title: "",
+    message: "",
+    label: "Rejection reason",
+    placeholder: "",
+    onConfirm: async () => {},
+  });
 
   const [grantTarget, setGrantTarget] = useState<{ id: string; name: string; targetRole?: string } | null>(null);
 
@@ -495,25 +512,25 @@ export default function UsersPage() {
       notify("error", "The base User role cannot be rejected.");
       return;
     }
-    const reason = window.prompt("Rejection reason:") || "Rejected by admin";
-    if (!reason.trim()) return;
 
-    setConfirmDialog({
+    setPromptDialog({
       open: true,
       title: target === "VENDOR" ? "Reject Vendor" : "Reject Content Creator",
       message: `Reject ${target === "VENDOR" ? "vendor" : "creator"} request for ${user.name || user.email}?`,
-      variant: "danger",
-      action: async () => {
+      label: "Rejection reason",
+      placeholder: "Explain why this request was declined...",
+      onConfirm: async (reason) => {
         setBusyId(user.id);
         try {
           if (target === "VENDOR" && user.vendor?.id) {
-            await verifyVendor(user.vendor.id, "REJECTED", reason.trim());
+            await verifyVendor(user.vendor.id, "REJECTED", reason);
           } else if (target === "CONTENT_CREATOR" && user.creatorProfile?.id) {
-            await verifyCreator(user.creatorProfile.id, "REJECTED", reason.trim());
+            await verifyCreator(user.creatorProfile.id, "REJECTED", reason);
           } else {
             await updateUserRole(user.id, "USER");
           }
           notify("success", "Request rejected");
+          setPromptDialog((p) => ({ ...p, open: false }));
           fetchUsers();
         } catch (err) {
           notify("error", err instanceof Error ? err.message : "Failed to reject");
@@ -881,6 +898,19 @@ export default function UsersPage() {
           await action();
         }}
         onCancel={() => setConfirmDialog((p) => ({ ...p, open: false }))}
+      />
+
+      <PromptDialog
+        open={promptDialog.open}
+        title={promptDialog.title}
+        message={promptDialog.message}
+        label={promptDialog.label}
+        placeholder={promptDialog.placeholder}
+        confirmLabel="Reject"
+        variant="danger"
+        multiline
+        onConfirm={promptDialog.onConfirm}
+        onCancel={() => setPromptDialog((p) => ({ ...p, open: false }))}
       />
 
       {detailUser ? (

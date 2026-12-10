@@ -292,24 +292,26 @@ class ApiClient {
     }
 
     const controller = new AbortController();
+    let didSettleSuccessfully = false;
+    const basePath = path.split('?')[0];
     // Render free tier can take >60s to wake; give map/bootstrap reads the same budget as login.
     // Auth-email endpoints (forgot-password / verify-reset-otp / reset-password) must also survive a
     // cold start plus actual email delivery — 60s caused false aborts on the reset flow.
-    const timeoutMs = path === API_CONFIG.endpoints.auth.login
-      || path === API_CONFIG.endpoints.auth.register
-      || path === API_CONFIG.endpoints.auth.verifyRegisterEmail
-      || path === API_CONFIG.endpoints.auth.resendRegisterOtp
-      || path === '/auth/forgot-password'
-      || path === '/auth/verify-reset-otp'
-      || path === '/auth/reset-password'
-      || path === API_CONFIG.endpoints.trips.aiGenerate
-      || path === API_CONFIG.endpoints.trips.plan
-      || path === API_CONFIG.endpoints.health
-      || path === API_CONFIG.endpoints.vendors.mapList
-      || path === API_CONFIG.endpoints.vendors.list
-      || path === API_CONFIG.endpoints.upload.video
-      || path === '/social/reels'
-      || path === '/creator/reels'
+    const timeoutMs = basePath === API_CONFIG.endpoints.auth.login
+      || basePath === API_CONFIG.endpoints.auth.register
+      || basePath === API_CONFIG.endpoints.auth.verifyRegisterEmail
+      || basePath === API_CONFIG.endpoints.auth.resendRegisterOtp
+      || basePath === '/auth/forgot-password'
+      || basePath === '/auth/verify-reset-otp'
+      || basePath === '/auth/reset-password'
+      || basePath === API_CONFIG.endpoints.trips.aiGenerate
+      || basePath === API_CONFIG.endpoints.trips.plan
+      || basePath === API_CONFIG.endpoints.health
+      || basePath === API_CONFIG.endpoints.vendors.mapList
+      || basePath === API_CONFIG.endpoints.vendors.list
+      || basePath === API_CONFIG.endpoints.upload.video
+      || basePath === '/social/reels'
+      || basePath === '/creator/reels'
       || (path.includes('/trips/') && path.endsWith('/generate'))
       ? 120_000
       : API_CONFIG.timeout;
@@ -333,7 +335,17 @@ class ApiClient {
         }
       } else {
         const text = await response.text();
-        json = { message: text || `Request failed with status ${response.status}` };
+        const isHtml = typeof text === 'string' && (/<html/i.test(text) || /<!doctype/i.test(text));
+        if (response.status === 502 || response.status === 503 || response.status === 504 || isHtml) {
+          json = {
+            success: false,
+            code: 'SERVER_COLD_START',
+            message: 'Server is waking up. Please retry in a few seconds.',
+            isGatewayError: true,
+          };
+        } else {
+          json = { message: text || `Request failed with status ${response.status}` };
+        }
       }
 
       return { response, json };
@@ -347,6 +359,20 @@ class ApiClient {
       const { response, json } = await withTimeout(perform(), timeoutMs, () => controller.abort());
 
       if (!response.ok) {
+        const isColdStartGateway =
+          response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504 ||
+          json?.isGatewayError === true ||
+          json?.code === 'SERVER_COLD_START' ||
+          json?.code === 'DATABASE_UNAVAILABLE';
+
+        // Safe automatic single retry for idempotent GET requests on cold start / 502 / 503
+        if (isColdStartGateway && method === 'GET' && !isRetry) {
+          await new Promise((r) => setTimeout(r, 1500));
+          return this.request<T>(method, path, body, isFormData, true);
+        }
+
         if (response.status === 401 && !isRetry && !path.includes('/auth/refresh') && !path.includes('/auth/login') && !path.includes('/auth/register') && !path.includes('/auth/google') && !path.includes('/auth/apple')) {
           // Guests / anonymous callers hit auth-required endpoints without credentials.
           // Do not treat that as a session expiry — it would kick them to the splash screen.
@@ -377,6 +403,8 @@ class ApiClient {
         // clients must branch on this, never on the message text.
         err.code = json.code;
         err.details = json.details;
+        err.isGatewayError = isColdStartGateway;
+        err.isRetryable = isColdStartGateway;
         throw err;
       }
 
@@ -386,6 +414,7 @@ class ApiClient {
         reportApiCall({ method, path, status: response.status, durationMs });
       } catch { /* monitoring optional at bootstrap */ }
 
+      didSettleSuccessfully = true;
       return json as StandardApiResponse<T>;
     } catch (error: any) {
       const durationMs = Date.now() - startedAt;
@@ -409,9 +438,12 @@ class ApiClient {
       }
       throw error;
     } finally {
-      // No-op once complete; cancels any native transfer still running if the
-      // deadline fired mid-body-read.
-      controller.abort();
+      // Only abort native transfer if the request failed or timed out before completing.
+      // Aborting on success forcibly destroys native sockets in React Native, leading to
+      // spurious 'request aborted' reverse-proxy logs.
+      if (!didSettleSuccessfully) {
+        controller.abort();
+      }
     }
   }
 

@@ -36,7 +36,7 @@ const campaignFields = z.object({
   endDate: isoDateTime,
   termsAndConditions: optionalText,
   status: z.enum(['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'ARCHIVED']).optional(),
-});
+}).strict();
 
 export const createCampaignSchema = campaignFields.superRefine((data, ctx) => {
   if (new Date(data.endDate).getTime() <= new Date(data.startDate).getTime()) {
@@ -55,6 +55,7 @@ export const updateCampaignSchema = campaignFields
     /** Explicit remaining slots — use this to repair bad values (e.g. negative remaining). */
     remainingWinnerSlots: nonNegativeInt.optional(),
   })
+  .strict()
   .superRefine((data, ctx) => {
     if (data.startDate && data.endDate && new Date(data.endDate).getTime() <= new Date(data.startDate).getTime()) {
       ctx.addIssue({
@@ -67,11 +68,11 @@ export const updateCampaignSchema = campaignFields
 
 export const claimCampaignSchema = z.object({
   notes: z.string().optional(),
-});
+}).strict();
 
 export const updateClaimStatusSchema = z.object({
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SHIPPED', 'DELIVERED']),
-});
+}).strict();
 
 export type CreateCampaignInput = z.infer<typeof createCampaignSchema>;
 export type UpdateCampaignInput = z.infer<typeof updateCampaignSchema>;

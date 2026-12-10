@@ -834,8 +834,8 @@ export default function VendorProfileScreen({
           <View style={{ paddingHorizontal: H_PAD, marginBottom: Pal.spacing[4] }}>
             <Text style={{ fontFamily: Pal.typography.fontFamily.semibold, fontSize: 15, color: Pal.colors.light.text, marginBottom: 10 }}>Gallery</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {vendor.images.slice(1).map((img, i) => (
-                <Image key={i} source={{ uri: img }} style={{ width: 140, height: 100, borderRadius: Pal.borderRadius.lg }} />
+              {vendor.images.slice(1).filter((img) => typeof img === 'string' && img.trim().length > 0).map((img, i) => (
+                <Image key={`${img}-${i}`} source={{ uri: img }} style={{ width: 140, height: 100, borderRadius: Pal.borderRadius.lg }} />
               ))}
             </ScrollView>
           </View>

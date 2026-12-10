@@ -1,14 +1,14 @@
 import { Server } from 'http';
 import app from './app';
 import { env } from './config/env';
-import { prisma } from './config/database';
+import { prisma, markDatabaseShuttingDown, disconnectDatabase } from './config/database';
 import { logger } from './config/logger';
 import { initFirebase } from './config/firebase';
 import { ensureDbExtensions } from './config/db-extensions';
 import { ensureSeedData } from './config/db-seed';
 import { analyticsService } from './modules/analytics/analytics.service';
 import { isSmtpConfigured, verifySmtpConnection } from './shared/email/email.service';
-
+import { disconnectDirectPrisma } from './modules/database-admin/database-admin.service';
 
 let server: Server;
 
@@ -62,19 +62,31 @@ async function start() {
 }
 
 async function shutdown(signal: string) {
-  logger.info({ signal }, 'Shutdown signal received. Closing gracefully...');
+  logger.info(
+    { signal, instanceId: process.env.RENDER_INSTANCE_ID || process.env.HOSTNAME || 'local' },
+    'Shutdown signal received. Closing gracefully...',
+  );
+  markDatabaseShuttingDown();
+
   if (server) {
     server.close(async () => {
-      await prisma.$disconnect();
-      logger.info('Server closed and DB disconnected');
+      await Promise.allSettled([
+        disconnectDatabase(),
+        disconnectDirectPrisma(),
+      ]);
+      logger.info('Server closed and DB disconnected cleanly');
       process.exit(0);
     });
-    setTimeout(() => {
+    const forceTimer = setTimeout(() => {
       logger.error('Forced shutdown after timeout');
       process.exit(1);
     }, 10000);
+    (forceTimer as any).unref?.();
   } else {
-    await prisma.$disconnect();
+    await Promise.allSettled([
+      disconnectDatabase(),
+      disconnectDirectPrisma(),
+    ]);
     process.exit(0);
   }
 }

@@ -1,8 +1,10 @@
 import { prisma } from '../../config/database';
+import { withDbRetry } from '../../utils/retry';
 import { logger } from '../../config/logger';
 import { CreatorStatus, Prisma, ReelReportStatus, Role, RoleAssignmentStatus, VendorListingStatus } from '@prisma/client';
 import { getPaginationParams, paginatedResponse } from '../../shared/utils/pagination';
 import { ApiError, ErrorCodes } from '../../shared/utils/ApiError';
+import { pickAllowedFields } from '../../shared/security/fieldSecurity';
 import { deriveVideoPosterUrl } from '../../config/upload';
 import { mapCreatorStatusToRoleStatus } from '../../shared/utils/specialtyRoles';
 import { roleTransitionService } from '../../shared/services/roleTransition.service';
@@ -72,11 +74,16 @@ function sanitizeStoredUsername(value?: string | null): string {
   return /^[a-z0-9_.]{3,30}$/.test(trimmed) ? trimmed : '';
 }
 
-async function getFollowingUserIdSet(followerId: string): Promise<Set<string>> {
-  const rows = await prisma.follow.findMany({
-    where: { followerId },
-    select: { followingId: true },
-  });
+async function getFollowingUserIdSet(followerId: string, signal?: AbortSignal): Promise<Set<string>> {
+  if (signal?.aborted) return new Set();
+  const rows = await withDbRetry(
+    () =>
+      prisma.follow.findMany({
+        where: { followerId },
+        select: { followingId: true },
+      }),
+    { operationName: 'social:getFollowingUserIdSet', signal, maxRetries: 2 },
+  );
   return new Set(rows.map((row) => row.followingId));
 }
 
@@ -405,18 +412,11 @@ function projectVendorReelToFeedReel(row: FeedVendorReelRow) {
  * subscription), so a feed row can never expose a reel the profile hides. There
  * is no separate vendor-reel moderation column to honour.
  */
-async function listEligibleFeedVendorReels(take: number, viewerId?: string) {
-  if (take <= 0) return [];
+async function listEligibleFeedVendorReels(take: number, viewerId?: string, signal?: AbortSignal) {
+  if (take <= 0 || signal?.aborted) return [];
   try {
-    return await queryEligibleFeedVendorReels(take, viewerId);
+    return await queryEligibleFeedVendorReels(take, viewerId, signal);
   } catch (err) {
-    // Deploy-order safety net. This query selects `likesList`, so it throws
-    // P2021 if this code is live before migration
-    // 20261006000000_vendor_reel_feed has run. Without this guard the throw
-    // would propagate out of `listReels` and 500 the ENTIRE global feed,
-    // including every creator reel that has nothing to do with vendor reels.
-    // Degrading to creator-only keeps the app working in both orders; the
-    // migration then restores vendor rows on the next request.
     if (isMissingVendorReelLikeTable(err)) {
       console.warn('[social] vendor_reel_likes missing; serving creator-only feed', {
         code: (err as { code?: string })?.code ?? null,
@@ -435,28 +435,33 @@ function isMissingVendorReelLikeTable(err: unknown): boolean {
   return msg.includes('vendor_reel_likes') || msg.includes('shares');
 }
 
-async function queryEligibleFeedVendorReels(take: number, viewerId?: string) {
-  const rows = await prisma.vendorReel.findMany({
-    where: { archivedAt: null, vendor: getPublicVendorListingWhere() },
-    orderBy: { createdAt: 'desc' },
-    take,
-    include: {
-      vendor: {
-        select: {
-          id: true,
-          businessName: true,
-          city: true,
-          state: true,
-          latitude: true,
-          longitude: true,
-          userId: true,
-          imageUrl: true,
+async function queryEligibleFeedVendorReels(take: number, viewerId?: string, signal?: AbortSignal) {
+  if (signal?.aborted) return [];
+  const rows = await withDbRetry(
+    () =>
+      prisma.vendorReel.findMany({
+        where: { archivedAt: null, vendor: getPublicVendorListingWhere() },
+        orderBy: { createdAt: 'desc' },
+        take,
+        include: {
+          vendor: {
+            select: {
+              id: true,
+              businessName: true,
+              city: true,
+              state: true,
+              latitude: true,
+              longitude: true,
+              userId: true,
+              imageUrl: true,
+            },
+          },
+          ...(viewerId ? { likesList: { where: { userId: viewerId } } } : {}),
+          _count: { select: { likesList: true } },
         },
-      },
-      ...(viewerId ? { likesList: { where: { userId: viewerId } } } : {}),
-      _count: { select: { likesList: true } },
-    },
-  } as any);
+      } as any),
+    { operationName: 'social:queryEligibleFeedVendorReels', signal, maxRetries: 2 },
+  );
   return (rows as unknown as FeedVendorReelRow[]).map(projectVendorReelToFeedReel);
 }
 
@@ -754,9 +759,23 @@ export const socialService = {
     ).size;
 
     return {
-      ...profile,
+      id: profile.id,
+      userId: profile.userId,
       username: sanitizeStoredUsername(profile.username),
+      fullName: profile.fullName,
       bio: privacyMask.hideProfile ? null : profile.bio,
+      avatar: profile.avatar,
+      travelCategories: profile.travelCategories,
+      instagramUrl: profile.instagramUrl,
+      youtubeUrl: profile.youtubeUrl,
+      facebookUrl: profile.facebookUrl,
+      languages: profile.languages,
+      portfolioLinks: profile.portfolioLinks,
+      sampleReelUrl: profile.sampleReelUrl,
+      status: profile.status,
+      verified: profile.verified,
+      totalViews: profile.totalViews,
+      createdAt: profile.createdAt,
       reels: visibleReels,
       followerCount,
       followingCount,
@@ -819,14 +838,21 @@ export const socialService = {
       );
     }
 
-    const safeInput: UpdateCreatorProfileInput = { ...input };
-    delete (safeInput as Record<string, unknown>).status;
-    delete (safeInput as Record<string, unknown>).verified;
-    delete (safeInput as Record<string, unknown>).role;
-    delete (safeInput as Record<string, unknown>).roles;
-    delete (safeInput as Record<string, unknown>).permission;
-    delete (safeInput as Record<string, unknown>).permissions;
-    delete (safeInput as Record<string, unknown>).approved;
+    const safeInput: UpdateCreatorProfileInput = pickAllowedFields(
+      input as Record<string, unknown>,
+      [
+        'username',
+        'bio',
+        'avatar',
+        'fullName',
+        'travelCategories',
+        'instagramUrl',
+        'youtubeUrl',
+        'facebookUrl',
+        'languages',
+        'portfolioLinks',
+      ] as const,
+    ) as UpdateCreatorProfileInput;
 
     if (safeInput.username && safeInput.username.toLowerCase() !== profile.username.toLowerCase()) {
       const cleaned = safeInput.username.trim().toLowerCase().replace(/^@+/, '');
@@ -1341,12 +1367,14 @@ export const socialService = {
       page?: string;
       limit?: string;
       q?: string;
-    } = {}
+    } = {},
+    signal?: AbortSignal,
   ) {
+    if (signal?.aborted) return [];
     const page = Math.max(1, parseInt(query.page || '1', 10));
     const limit = Math.min(50, Math.max(1, parseInt(query.limit || '10', 10)));
     const skip = (page - 1) * limit;
-    const followingUserIds = userId ? await getFollowingUserIdSet(userId) : new Set<string>();
+    const followingUserIds = userId ? await getFollowingUserIdSet(userId, signal) : new Set<string>();
 
     const where: any = {
       status: 'APPROVED',
@@ -1392,10 +1420,14 @@ export const socialService = {
 
     // Following category filter
     if (query.category === 'Following' && userId) {
-      const following = await prisma.follow.findMany({
-        where: { followerId: userId },
-        select: { followingId: true },
-      });
+      const following = await withDbRetry(
+        () =>
+          prisma.follow.findMany({
+            where: { followerId: userId },
+            select: { followingId: true },
+          }),
+        { operationName: 'social:listReels:following', signal, maxRetries: 2 },
+      );
       const followingCreatorUserIds = following.map((f) => f.followingId);
       where.creator = {
         userId: { in: followingCreatorUserIds },
@@ -1412,22 +1444,26 @@ export const socialService = {
       const rad = Math.min(Math.max(Number.isFinite(parsedRadius) ? parsedRadius : 100, 1), 200);
 
       // Fetch all reels that link to locations
-      const allLinkedReels = await prisma.reel.findMany({
-        where: {
-          status: 'APPROVED',
-          creator: { status: 'APPROVED' },
-          OR: [
-            { placeId: { not: null } },
-            { vendorId: { not: null }, vendorListingStatus: VendorListingStatus.APPROVED },
-            { eventId: { not: null } },
-          ],
-        },
-        include: {
-          place: { select: { latitude: true, longitude: true } },
-          vendor: { select: { latitude: true, longitude: true } },
-          event: { select: { place: { select: { latitude: true, longitude: true } } } },
-        },
-      });
+      const allLinkedReels = await withDbRetry(
+        () =>
+          prisma.reel.findMany({
+            where: {
+              status: 'APPROVED',
+              creator: { status: 'APPROVED' },
+              OR: [
+                { placeId: { not: null } },
+                { vendorId: { not: null }, vendorListingStatus: VendorListingStatus.APPROVED },
+                { eventId: { not: null } },
+              ],
+            },
+            include: {
+              place: { select: { latitude: true, longitude: true } },
+              vendor: { select: { latitude: true, longitude: true } },
+              event: { select: { place: { select: { latitude: true, longitude: true } } } },
+            },
+          }),
+        { operationName: 'social:listReels:nearby', signal, maxRetries: 2 },
+      );
 
       // Filter by coordinates distance
       const nearbyIds = allLinkedReels
@@ -1480,7 +1516,7 @@ export const socialService = {
     // tab so one record satisfies both surfaces.
     const includeVendorReels = !CREATOR_SCOPED_FEED_CATEGORIES.has(query.category || '');
     const vendorReels = includeVendorReels
-      ? await listEligibleFeedVendorReels(skip + limit, userId)
+      ? await listEligibleFeedVendorReels(skip + limit, userId, signal)
       : [];
     const isTrending = query.category === 'Trending';
 
@@ -1489,15 +1525,19 @@ export const socialService = {
       const uLat = parseFloat(query.lat);
       const uLng = parseFloat(query.lng);
 
-      const allReels = await prisma.reel.findMany({
-        where,
-        include: {
-          ...include,
-          place: { select: { latitude: true, longitude: true, name: true, city: true, state: true } },
-          vendor: { select: { latitude: true, longitude: true, businessName: true, city: true, state: true } },
-          event: { select: { place: { select: { latitude: true, longitude: true } } } },
-        },
-      });
+      const allReels = await withDbRetry(
+        () =>
+          prisma.reel.findMany({
+            where,
+            include: {
+              ...include,
+              place: { select: { latitude: true, longitude: true, name: true, city: true, state: true } },
+              vendor: { select: { latitude: true, longitude: true, businessName: true, city: true, state: true } },
+              event: { select: { place: { select: { latitude: true, longitude: true } } } },
+            },
+          }),
+        { operationName: 'social:listReels:allReels', signal, maxRetries: 2 },
+      );
 
       const sorted = allReels.map((r: any) => {
         let lat = 0;
@@ -1560,13 +1600,17 @@ export const socialService = {
     } else {
       // Over-fetch when merging so page N is not starved by one source owning the
       // first N rows; mergeFeedPages applies the real offset/limit window.
-      const creatorReels = await prisma.reel.findMany({
-        where,
-        skip: vendorReels.length > 0 ? 0 : skip,
-        take: vendorReels.length > 0 ? skip + limit : limit,
-        orderBy,
-        include,
-      });
+      const creatorReels = await withDbRetry(
+        () =>
+          prisma.reel.findMany({
+            where,
+            skip: vendorReels.length > 0 ? 0 : skip,
+            take: vendorReels.length > 0 ? skip + limit : limit,
+            orderBy,
+            include,
+          }),
+        { operationName: 'social:listReels:creatorReels', signal, maxRetries: 2 },
+      );
       items = mergeFeedPages(creatorReels, vendorReels, skip, limit, isTrending);
     }
 

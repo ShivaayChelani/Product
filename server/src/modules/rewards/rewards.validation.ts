@@ -10,9 +10,9 @@ export const createRewardSchema = z.object({
   vendorId: z.string().optional(),
   vendorOfferId: z.string().optional(),
   sortOrder: z.number().int().optional(),
-});
+}).strict();
 
-export const updateRewardSchema = createRewardSchema.partial();
+export const updateRewardSchema = createRewardSchema.partial().strict();
 
 export const rewardQuerySchema = z.object({
   category: z.string().optional(),
@@ -32,7 +32,7 @@ export const rewardQuerySchema = z.object({
 export const redeemVendorOfferSchema = z.object({
   offerId: z.string().min(1),
   vendorCode: z.string().min(4, 'Vendor code is required').max(32),
-});
+}).strict();
 
 export type CreateRewardInput = z.infer<typeof createRewardSchema>;
 export type UpdateRewardInput = z.infer<typeof updateRewardSchema>;

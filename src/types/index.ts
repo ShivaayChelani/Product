@@ -41,6 +41,7 @@ export interface TouristSpot {
   difficulty: 'easy' | 'medium' | 'hard';
   imageUri?: string | null;
   imageUrl?: string | null;
+  images?: string[];
   localImage?: any;
   source?: 'curated' | 'overpass' | 'wikimedia' | 'nominatim' | 'fallback';
   wikiTitle?: string;

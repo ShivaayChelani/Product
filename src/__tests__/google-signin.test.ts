@@ -135,6 +135,24 @@ describe('mobile Google auth', () => {
     expect(mockedClient.setToken).not.toHaveBeenCalled();
   });
 
+  it('completes registration directly when legalMeta is provided in one-step signup', async () => {
+    const result = await googleLogin({
+      termsVersion: 2,
+      privacyVersion: 3,
+      platform: 'android',
+    });
+    expect(result).toHaveProperty('user');
+    expect((result as any).user.uid).toBe('user-1');
+    expect(mockedAuthApi.googleLogin).toHaveBeenCalledWith({
+      idToken: 'id-token',
+      termsAccepted: true,
+      privacyAccepted: true,
+      termsVersion: 2,
+      privacyVersion: 3,
+      platform: 'android',
+    });
+  });
+
   it('signs out of Google then clears PalSafar session so login can run again', async () => {
     await logout();
     expect(mockedGoogle.signOut).toHaveBeenCalled();

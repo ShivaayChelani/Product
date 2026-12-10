@@ -66,7 +66,6 @@ import {
   setMemoryCachedMapFeed,
   getMapLimitForZoom,
   viewportsSimilar,
-  prefetchAdjacentViewports,
   saveMapSession,
   loadMapSession,
   getMemoryCachedVendors,
@@ -87,15 +86,19 @@ import {
   formatDistanceFromYou,
   parseLatLng,
   isValidLatLng,
+  isInsideIndiaLatLng,
+  clampToIndiaLatLng,
   isReliableUserPosition,
   isNavigableUserPosition,
   describeUserPositionRejection,
   NAVIGATION_ACCURACY_MAX_M,
 } from '../services/location/distance';
 import { useTravelTime } from '../services/location/useTravelTime';
+import { originBucketKey } from '../services/location/travelTime';
 import { getOSRMRoute, formatRouteDistance, formatRouteDuration } from '../services/routing/osrmService';
+import { getTrafficAwareDrivingRoute } from '../services/routing/directionsService';
 import { formatDistance, formatDuration } from '../services/location/distance';
-import { getRoutedDistanceFields } from '../services/location/routedDistance';
+import { withRoutedDistanceFields } from '../services/location/routedDistance';
 import {
   INTERNAL_ROUTE_CASING_COLOR,
   INTERNAL_ROUTE_COLOR,
@@ -508,13 +511,21 @@ export default function MapScreen({
         context: directions?.context ?? 'map',
       });
 
-      const result = await getOSRMRoute(
-        originLat,
-        originLng,
-        destLatNum,
-        destLngNum,
-        profile,
-      );
+      const result =
+        profile === 'driving'
+          ? await getTrafficAwareDrivingRoute(
+              originLat,
+              originLng,
+              destLatNum,
+              destLngNum,
+            )
+          : await getOSRMRoute(
+              originLat,
+              originLng,
+              destLatNum,
+              destLngNum,
+              profile,
+            );
 
       if (routeRequestIdRef.current !== requestId) return;
 
@@ -702,6 +713,14 @@ export default function MapScreen({
   useFocusEffect(
     useCallback(() => {
       setShowFilters(true);
+      if (hasPermission) {
+        const cur = effectivePositionRef.current ?? effectivePosition;
+        const acc = cur?.accuracy ?? 0;
+        const ageMs = cur?.timestamp != null ? Date.now() - cur.timestamp : Infinity;
+        if (!cur || !isReliableUserPosition(cur) || ageMs > 30_000 || (acc > 0 && acc > 80)) {
+          void requestFreshPosition();
+        }
+      }
       return () => {
         if (lastBoundsRef.current) {
           const c = lastBoundsRef.current;
@@ -717,7 +736,7 @@ export default function MapScreen({
           });
         }
       };
-    }, [selectedMapCategory, activeTab]),
+    }, [selectedMapCategory, activeTab, hasPermission, effectivePosition, requestFreshPosition]),
   );
 
   useEffect(() => {
@@ -916,40 +935,26 @@ export default function MapScreen({
       if (feed.mode === 'clusters') {
         const clusterMarkers = (feed.clusters || [])
           .map(clusterToMarker)
-          .filter(m => isValidLatLng(m.lat, m.lng));
+          .filter(m => isInsideIndiaLatLng(m.lat, m.lng));
         setAllPlaces(mergeMarkersPreservingSelection(clusterMarkers, preserve?.type === 'place' ? preserve : null));
       } else {
         const batch = (feed.places || [])
-          .filter((p: any) => parseLatLng(p.latitude, p.longitude) != null)
+          .filter((p: any) => isInsideIndiaLatLng(p.latitude, p.longitude))
           .map(apiPlaceToMarker);
 
         const deduped = dedupeMapMarkers(batch);
         setAllPlaces(mergeMarkersPreservingSelection(deduped, preserve?.type === 'place' ? preserve : null));
-      }
-
-      if (!options?.cursor && !isOfflineRef.current) {
-        prefetchAdjacentViewports(bounds, zoom, cacheCategory, (adj) =>
-          placesApi.map({
-            north: adj.north,
-            south: adj.south,
-            east: adj.east,
-            west: adj.west,
-            zoom,
-            limit,
-            ...categoryParams,
-          }),
-        );
       }
     } catch (e) {
       if (currentFetchId === fetchCounterRef.current) {
         const fallback = await getLastMapFeed();
         const preserve = selectedMarkerRef.current?.type === 'place' ? selectedMarkerRef.current : null;
         if (fallback?.mode === 'clusters') {
-          const clusters = (fallback.clusters || []).map(clusterToMarker).filter(m => isValidLatLng(m.lat, m.lng));
+          const clusters = (fallback.clusters || []).map(clusterToMarker).filter(m => isInsideIndiaLatLng(m.lat, m.lng));
           setAllPlaces(mergeMarkersPreservingSelection(clusters, preserve));
         } else if (fallback?.places?.length) {
           const batch = fallback.places
-            .filter((p: any) => parseLatLng(p.latitude, p.longitude) != null)
+            .filter((p: any) => isInsideIndiaLatLng(p.latitude, p.longitude))
             .map(apiPlaceToMarker);
           setAllPlaces(mergeMarkersPreservingSelection(dedupeMapMarkers(batch), preserve));
         }
@@ -1005,7 +1010,7 @@ export default function MapScreen({
       }
       if (fetchId !== vendorFetchCounterRef.current) return;
       const markers = (source || [])
-        .filter((v: any) => parseLatLng(v.latitude ?? v.lat, v.longitude ?? v.lng) != null)
+        .filter((v: any) => isInsideIndiaLatLng(v.latitude ?? v.lat, v.longitude ?? v.lng))
         .map(mapVendorToMarker);
       setAllVendors(mergeMarkersPreservingSelection(
         markers,
@@ -1044,7 +1049,7 @@ export default function MapScreen({
         includeOngoing: 'false',
       });
       if (fetchId !== eventFetchCounterRef.current) return;
-      setAllEvents(toEventMarkers(res.data ?? []) as unknown as MarkerData[]);
+      setAllEvents(toEventMarkers(res.data ?? []).filter(e => isInsideIndiaLatLng(e.lat, e.lng)) as unknown as MarkerData[]);
     } catch {
       // Leave the last good event set in place; the map keeps showing it.
     } finally {
@@ -1095,7 +1100,7 @@ export default function MapScreen({
 
     if (source && source.length > 0) {
       const markers = source
-        .filter((v: any) => parseLatLng(v.latitude ?? v.lat, v.longitude ?? v.lng) != null)
+        .filter((v: any) => isInsideIndiaLatLng(v.latitude ?? v.lat, v.longitude ?? v.lng))
         .map(mapVendorToMarker);
       vendorsCache.current = { data: markers, ts: Date.now() };
       setAllVendors(markers);
@@ -1228,7 +1233,8 @@ export default function MapScreen({
       if (selectedPlaceId && selectedPlaceKey != null) return;
       if (!allowAutoRecenterRef.current) return;
 
-      const pos = effectivePositionRef.current;
+      const rawPos = effectivePositionRef.current;
+      const pos = rawPos && isInsideIndiaLatLng(rawPos.latitude, rawPos.longitude) ? rawPos : null;
       if (pos && !hasInitialCenteredRef.current) {
         postToWebView({
           type: 'flyTo',
@@ -1324,7 +1330,9 @@ export default function MapScreen({
   }, [postToWebView, searchQuery, lockMapView]);
 
   const mergePlaceMarkers = useCallback((batch: MarkerData[]) => {
-    const touristOnly = batch.filter(m => !isCommercialPlaceCategory(m.category, m.name));
+    const touristOnly = batch.filter(
+      m => isInsideIndiaLatLng(m.lat, m.lng) && !isCommercialPlaceCategory(m.category, m.name),
+    );
     if (!touristOnly.length) return;
     setAllPlaces(prev => {
       const map = new Map(prev.map(p => [p.id, p]));
@@ -1475,7 +1483,7 @@ export default function MapScreen({
         if (searchGenRef.current !== gen) return;
         const places = ((res as any)?.data || res || []) as any[];
         const mapped = places
-          .filter((p: any) => parseLatLng(p.latitude, p.longitude) != null)
+          .filter((p: any) => isInsideIndiaLatLng(p.latitude, p.longitude))
           .map(apiPlaceToMarker);
         setRemoteSuggestions(mapped);
         mergePlaceMarkers(mapped);
@@ -1561,14 +1569,22 @@ export default function MapScreen({
     return [...cityRows, ...placeRows].slice(0, 10);
   }, [searchQuery, remoteSuggestions, allPlaces, allVendors, allEvents, activeTab]);
 
+  const searchOriginKey = useMemo(
+    () =>
+      isReliableUserPosition(effectivePosition)
+        ? originBucketKey(effectivePosition.latitude, effectivePosition.longitude)
+        : '',
+    [effectivePosition],
+  );
+
   useEffect(() => {
-    if (!isReliableUserPosition(effectivePosition)) {
-      setSuggestionDistanceLabels({});
+    if (!searchFocused || !searchOriginKey || !isReliableUserPosition(effectivePosition)) {
+      if (!searchOriginKey) setSuggestionDistanceLabels({});
       return;
     }
 
     const visiblePlaces = suggestions
-      .filter(item => !item.isCityGroup && item.type === 'place' && parseLatLng(item.lat, item.lng))
+      .filter(item => !item.isCityGroup && item.type === 'place' && isInsideIndiaLatLng(item.lat, item.lng))
       .slice(0, 8);
     if (!visiblePlaces.length) {
       setSuggestionDistanceLabels({});
@@ -1577,16 +1593,16 @@ export default function MapScreen({
 
     let cancelled = false;
     const origin = { latitude: effectivePosition.latitude, longitude: effectivePosition.longitude };
-    Promise.all(
-      visiblePlaces.map(async item => {
-        const routed = await getRoutedDistanceFields(origin, { latitude: item.lat, longitude: item.lng });
-        return [item.id, routed.distanceLabel || ''] as const;
-      }),
-    ).then(entries => {
+    withRoutedDistanceFields(
+      origin,
+      visiblePlaces,
+      item => ({ latitude: item.lat, longitude: item.lng }),
+      8,
+    ).then(items => {
       if (cancelled) return;
       const next: Record<string, string> = {};
-      for (const [id, label] of entries) {
-        if (label) next[id] = label;
+      for (const item of items) {
+        if (item.distanceLabel) next[item.id] = item.distanceLabel;
       }
       setSuggestionDistanceLabels(next);
     }).catch(() => {
@@ -1596,7 +1612,8 @@ export default function MapScreen({
     return () => {
       cancelled = true;
     };
-  }, [suggestions, effectivePosition]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestions, searchOriginKey, searchFocused]);
 
   const flyToCity = useCallback(async (places: MarkerData[], cityQuery: string) => {
     lockMapView();
@@ -1630,17 +1647,21 @@ export default function MapScreen({
 
     // Geocode city in India so we still zoom even with sparse place data
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(`${cityQuery}, India`)}&limit=1&countrycodes=in`,
+      const { fetchWithTimeout } = require('../utils/fetchWithTimeout') as typeof import('../utils/fetchWithTimeout');
+      const res = await fetchWithTimeout(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(`${cityQuery}, India`)}&limit=1&countrycodes=in&viewbox=67.8,37.6,97.6,6.4&bounded=1`,
         { headers: { 'Accept-Language': 'en', 'User-Agent': 'PalSafar-Mobile/1.0' } },
+        5000,
       );
       if (res.ok) {
         const data = await res.json();
-        if (data?.[0]?.lat && data?.[0]?.lon) {
+        const gLat = data?.[0]?.lat != null ? parseFloat(data[0].lat) : Number.NaN;
+        const gLng = data?.[0]?.lon != null ? parseFloat(data[0].lon) : Number.NaN;
+        if (isInsideIndiaLatLng(gLat, gLng)) {
           postToWebView({
             type: 'flyTo',
-            lat: parseFloat(data[0].lat),
-            lng: parseFloat(data[0].lon),
+            lat: gLat,
+            lng: gLng,
             zoom: CITY_ZOOM,
           });
           return true;
@@ -1710,7 +1731,7 @@ export default function MapScreen({
         const res = await searchApi.search({ q, limit: 100, sort: 'relevance' });
         const places = ((res as any)?.data || res || []) as any[];
         mapped = places
-          .filter((p: any) => parseLatLng(p.latitude, p.longitude) != null)
+          .filter((p: any) => isInsideIndiaLatLng(p.latitude, p.longitude))
           .map(apiPlaceToMarker);
       }
 
@@ -1832,22 +1853,24 @@ export default function MapScreen({
                 if (session.category) setSelectedMapCategory(session.category);
                 if (session.tab) setActiveTab(session.tab);
                 if (!eventsLayer) {
+                  const clamped = clampToIndiaLatLng(session.lat, session.lng);
                   postToWebView({
                     type: 'restoreView',
-                    lat: session.lat,
-                    lng: session.lng,
-                    zoom: session.zoom,
+                    lat: clamped.latitude,
+                    lng: clamped.longitude,
+                    zoom: Math.max(5, session.zoom),
                   });
                 }
                 if (session.selectedMarkerId) {
                   pendingSessionMarkerIdRef.current = session.selectedMarkerId;
                 }
               } else if (!eventsLayer) {
+                const clamped = clampToIndiaLatLng(session.lat, session.lng);
                 postToWebView({
                   type: 'restoreView',
-                  lat: session.lat,
-                  lng: session.lng,
-                  zoom: session.zoom,
+                  lat: clamped.latitude,
+                  lng: clamped.longitude,
+                  zoom: Math.max(5, session.zoom),
                 });
               }
             });
@@ -1876,10 +1899,11 @@ export default function MapScreen({
         }
         case 'cameraIdle': {
           if (lastBoundsRef.current) {
-            lastFetchKeyRef.current = null;
             const zoom = typeof data.zoom === 'number' ? data.zoom : currentZoomRef.current;
             if (activeTab === 'places') {
-              fetchMapData(lastBoundsRef.current, zoom, { force: true });
+              if (!lastFetchedBoundsRef.current || !viewportsSimilar(lastFetchedBoundsRef.current, lastBoundsRef.current, currentZoomRef.current, zoom)) {
+                fetchMapData(lastBoundsRef.current, zoom);
+              }
             } else if (activeTab === 'events') {
               void fetchEventsForViewport(lastBoundsRef.current, zoom);
             } else {
@@ -2242,6 +2266,10 @@ export default function MapScreen({
         return;
       }
     }
+    if (!isInsideIndiaLatLng(pos.latitude, pos.longitude)) {
+      postToWebView({ type: 'flyTo', lat: INDIA_OVERVIEW.lat, lng: INDIA_OVERVIEW.lng, zoom: INDIA_OVERVIEW.zoom });
+      return;
+    }
     postToWebView({ type: 'flyTo', lat: pos.latitude, lng: pos.longitude, zoom: MAP_TAB_ZOOM });
     pushUserLocationToMap(pos);
   }, [effectivePosition, hasPermission, requestPermission, postToWebView, pushUserLocationToMap]);
@@ -2261,14 +2289,16 @@ export default function MapScreen({
     setIsLoading(false);
   }, [onRetry]);
 
-  const travelOrigin = isReliableUserPosition(effectivePosition)
-    ? parseLatLng(effectivePosition!.latitude, effectivePosition!.longitude)
-    : null;
-  const travelDest = selectedMarker ? parseLatLng(selectedMarker.lat, selectedMarker.lng) : null;
+  const travelOrigin =
+    selectedMarker?.type === 'vendor' && isReliableUserPosition(effectivePosition)
+      ? parseLatLng(effectivePosition!.latitude, effectivePosition!.longitude)
+      : null;
+  const travelDest =
+    selectedMarker?.type === 'vendor' ? parseLatLng(selectedMarker.lat, selectedMarker.lng) : null;
   const { result: travelTime } = useTravelTime(
     travelOrigin,
     travelDest,
-    selectedMarker?.id,
+    selectedMarker?.type === 'vendor' ? selectedMarker.id : null,
   );
   const routedTravelTime = travelTime?.source === 'routing' ? travelTime : null;
   const selectedDistanceLabel = useMemo(() => {

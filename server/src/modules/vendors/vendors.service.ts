@@ -1,5 +1,6 @@
 import { AuditAction, Role, RoleAssignmentStatus, VendorStatus } from '@prisma/client';
 import { prisma } from '../../config/database';
+import { withDbRetry } from '../../utils/retry';
 import { ApiError } from '../../shared/utils/ApiError';
 import { auditService } from '../audit/audit.service';
 import { eventBus, AppEvents } from '../../config/events';
@@ -11,6 +12,7 @@ import { roleTransitionService } from '../../shared/services/roleTransition.serv
 import { notificationService } from '../notifications/notification.service';
 import { planEnforcementService } from '../monetization/plan-enforcement.service';
 import { entitlementsService } from '../monetization/entitlements.service';
+import { pickAllowedFields } from '../../shared/security/fieldSecurity';
 import {
   getPublicVendorListingWhere,
   getPublicVendorMapWhere,
@@ -415,7 +417,32 @@ export const vendorsService = {
       ((input.latitude !== undefined && input.latitude !== vendor.latitude) ||
        (input.longitude !== undefined && input.longitude !== vendor.longitude));
 
-    const data: any = { ...input };
+    const data: any = pickAllowedFields(input as Record<string, unknown>, [
+      'businessName',
+      'businessType',
+      'phone',
+      'address',
+      'city',
+      'state',
+      'latitude',
+      'longitude',
+      'description',
+      'imageUrl',
+      'website',
+      'operatingHours',
+      'images',
+      'gstNumber',
+      'documents',
+      'linkedSpotIds',
+      'services',
+      'showOnMap',
+      'showContact',
+      'showWebsite',
+      'showImages',
+      'showOffers',
+      'showReels',
+      'showNavigation',
+    ] as const);
     if (coordsChanged) {
       data.status = 'PENDING';
       data.reviewedAt = null;
@@ -713,76 +740,81 @@ export const vendorsService = {
       .sort((a, b) => a.distanceKm - b.distanceKm);
   },
 
-  async listApprovedForMap(search?: string) {
+  async listApprovedForMap(search?: string, signal?: AbortSignal) {
+    if (signal?.aborted) return [];
     const q = String(search || '').trim();
-    const vendors = await prisma.vendor.findMany({
-      where: {
-        ...getPublicVendorMapWhere(),
-        ...(q
-          ? {
-              AND: [
-                {
-                  OR: [
-                    { businessName: { contains: q, mode: 'insensitive' } },
-                    { city: { contains: q, mode: 'insensitive' } },
-                    { address: { contains: q, mode: 'insensitive' } },
-                    { state: { contains: q, mode: 'insensitive' } },
-                  ],
-                },
-              ],
-            }
-          : {}),
-      },
-      take: q ? 10 : undefined,
-      select: {
-        id: true,
-        businessName: true,
-        businessType: true,
-        phone: true,
-        address: true,
-        city: true,
-        state: true,
-        latitude: true,
-        longitude: true,
-        description: true,
-        imageUrl: true,
-        website: true,
-        operatingHours: true,
-        images: true,
-        showOnMap: true,
-        showContact: true,
-        showWebsite: true,
-        showImages: true,
-        showOffers: true,
-        showReels: true,
-        showNavigation: true,
-        linkedSpotIds: true,
-        rating: true,
-        reviewCount: true,
-        user: { select: { id: true, name: true } },
-        offers: {
+    const vendors = await withDbRetry(
+      () =>
+        prisma.vendor.findMany({
           where: {
-            isActive: true,
-            isApproved: true,
-            pausedAt: null,
+            ...getPublicVendorMapWhere(),
+            ...(q
+              ? {
+                  AND: [
+                    {
+                      OR: [
+                        { businessName: { contains: q, mode: 'insensitive' } },
+                        { city: { contains: q, mode: 'insensitive' } },
+                        { address: { contains: q, mode: 'insensitive' } },
+                        { state: { contains: q, mode: 'insensitive' } },
+                      ],
+                    },
+                  ],
+                }
+              : {}),
           },
-          orderBy: { discountValue: 'desc' },
-          take: 5,
+          take: q ? 10 : undefined,
           select: {
             id: true,
-            title: true,
-            discountType: true,
-            discountValue: true,
-            validTill: true,
-            startDate: true,
-            maxRedemptions: true,
-            currentRedemptions: true,
+            businessName: true,
+            businessType: true,
+            phone: true,
+            address: true,
+            city: true,
+            state: true,
+            latitude: true,
+            longitude: true,
+            description: true,
             imageUrl: true,
-            banner: true,
+            website: true,
+            operatingHours: true,
+            images: true,
+            showOnMap: true,
+            showContact: true,
+            showWebsite: true,
+            showImages: true,
+            showOffers: true,
+            showReels: true,
+            showNavigation: true,
+            linkedSpotIds: true,
+            rating: true,
+            reviewCount: true,
+            user: { select: { id: true, name: true } },
+            offers: {
+              where: {
+                isActive: true,
+                isApproved: true,
+                pausedAt: null,
+              },
+              orderBy: { discountValue: 'desc' },
+              take: 5,
+              select: {
+                id: true,
+                title: true,
+                discountType: true,
+                discountValue: true,
+                validTill: true,
+                startDate: true,
+                maxRedemptions: true,
+                currentRedemptions: true,
+                imageUrl: true,
+                banner: true,
+              },
+            },
           },
-        },
-      },
-    });
+        }),
+      { operationName: 'vendors:listApprovedForMap', signal, maxRetries: 2 },
+    );
     return vendors.map(v => {
       const liveOffers = filterLivePublicOffers((v as any).offers || []);
       const top = liveOffers[0];
@@ -1467,7 +1499,22 @@ export const vendorsService = {
       throw new ApiError(403, 'This offer was disabled by admin and cannot be reactivated.');
     }
 
-    const data: Record<string, unknown> = { ...input };
+    const data: Record<string, unknown> = pickAllowedFields(input as Record<string, unknown>, [
+      'title',
+      'description',
+      'banner',
+      'discountType',
+      'discountValue',
+      'pointsRequired',
+      'minBillAmount',
+      'couponCode',
+      'dailyLimit',
+      'validTill',
+      'category',
+      'imageUrl',
+      'maxRedemptions',
+      'isActive',
+    ] as const);
     if (input.startDate !== undefined) {
       data.startDate = input.startDate ? new Date(input.startDate) : null;
     }

@@ -23,6 +23,7 @@ import { mergePlaceWhere } from '../../../shared/utils/touristPlaceFilter';
 import { placesCanonicalService } from './places.canonical.service';
 import { withPlaceGeohash } from './place-geo.helpers';
 import { buildAdminPlaceOrderBy, buildAdminPlaceSearchWhere } from './places.adminQuery';
+import { pickAllowedFields } from '../../../shared/security/fieldSecurity';
 
 export const placesCrudService = {
   async create(
@@ -385,8 +386,34 @@ export const placesCrudService = {
       throw new ApiError(400, 'Only pending places can be edited by the submitter.');
     }
 
-    const data: any = { ...input };
-    delete data.editorialPriority;
+    const data: any = pickAllowedFields(input as Record<string, unknown>, [
+      'name',
+      'description',
+      'shortDescription',
+      'canonicalName',
+      'latitude',
+      'longitude',
+      'category',
+      'images',
+      'thumbnail',
+      'tags',
+      'city',
+      'district',
+      'state',
+      'country',
+      'estimatedDurationMinutes',
+      'history',
+      'recommendedDuration',
+      'hasParking',
+      'parkingDetails',
+      'isAccessible',
+      'accessibilityDetails',
+      'hasWashroom',
+      'isPetFriendly',
+      'website',
+      'emergencyContact',
+      'bestTimeReason',
+    ] as const);
     if (input.name) {
       data.slug = await generateSlug(input.name, id);
     }
@@ -430,7 +457,35 @@ export const placesCrudService = {
     });
     if (!existing) throw new ApiError(404, 'Place not found.');
 
-    const data: any = { ...input };
+    const data: any = pickAllowedFields(input as Record<string, unknown>, [
+      'name',
+      'description',
+      'shortDescription',
+      'canonicalName',
+      'latitude',
+      'longitude',
+      'category',
+      'images',
+      'thumbnail',
+      'tags',
+      'city',
+      'district',
+      'state',
+      'country',
+      'estimatedDurationMinutes',
+      'history',
+      'recommendedDuration',
+      'hasParking',
+      'parkingDetails',
+      'isAccessible',
+      'accessibilityDetails',
+      'hasWashroom',
+      'isPetFriendly',
+      'website',
+      'emergencyContact',
+      'bestTimeReason',
+      'editorialPriority',
+    ] as const);
     if (input.name) {
       data.slug = await generateSlug(input.name, id);
     }
@@ -731,7 +786,23 @@ export const placesCrudService = {
     const { id } = await resolvePlace(idOrSlug);
     await verifyVendorAccess(id, vendorId);
 
-    const data: any = { ...input };
+    const data: any = pickAllowedFields(input as Record<string, unknown>, [
+      'images',
+      'tags',
+      'thumbnail',
+      'history',
+      'recommendedDuration',
+      'hasParking',
+      'parkingDetails',
+      'isAccessible',
+      'accessibilityDetails',
+      'hasWashroom',
+      'isPetFriendly',
+      'website',
+      'emergencyContact',
+      'bestTimeToVisit',
+      'bestTimeReason',
+    ] as const);
     if (input.openingHours) {
       data.openingHours = JSON.parse(JSON.stringify(input.openingHours));
     }
@@ -966,7 +1037,12 @@ export const placesCrudService = {
     if (!offer) throw new ApiError(404, 'Offer not found.');
     await verifyVendorAccess(offer.place.id, vendorId);
 
-    const data: any = { ...input };
+    const data: any = pickAllowedFields(input as Record<string, unknown>, [
+      'title',
+      'description',
+      'discount',
+      'isActive',
+    ] as const);
     if (input.validFrom) data.validFrom = new Date(input.validFrom);
     if (input.validUntil) data.validUntil = new Date(input.validUntil);
 
@@ -1010,7 +1086,11 @@ export const placesCrudService = {
     if (!event) throw new ApiError(404, 'Event not found.');
     await verifyVendorAccess(event.place.id, vendorId);
 
-    const data: any = { ...input };
+    const data: any = pickAllowedFields(input as Record<string, unknown>, [
+      'title',
+      'description',
+      'imageUrl',
+    ] as const);
     if (input.startDate) data.startDate = new Date(input.startDate);
     if (input.endDate) data.endDate = new Date(input.endDate);
 

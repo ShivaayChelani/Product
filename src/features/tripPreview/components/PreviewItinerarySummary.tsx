@@ -120,7 +120,7 @@ function LunchBreak() {
   );
 }
 
-function DaySummary({ day, stops }: { day: TripPlanDay; stops: TripPlanStop[] }) {
+function DaySummary({ day, stops, onViewOnMap }: { day: TripPlanDay; stops: TripPlanStop[]; onViewOnMap?: () => void }) {
   const km = dayKm(stops);
   return (
     <View style={s.daySummary}>
@@ -130,15 +130,17 @@ function DaySummary({ day, stops }: { day: TripPlanDay; stops: TripPlanStop[] })
         <Text style={s.daySummaryMeta}>{stops.length} Places · ~{km} km</Text>
         <Text style={s.daySummaryDesc}>{day.theme ? (day.theme.startsWith(`Day ${day.dayNumber}`) ? day.theme.replace(new RegExp(`^Day ${day.dayNumber}\\s*[·\\-]\\s*`), '') : day.theme) : 'A perfect mix of nature, history & local culture.'}</Text>
       </View>
-      <TouchableOpacity style={s.daySummaryMap}>
-        <Icon name="map" size={12} color={C.gold} />
-        <Text style={s.daySummaryMapText}>View on Map</Text>
-      </TouchableOpacity>
+      {onViewOnMap ? (
+        <TouchableOpacity style={s.daySummaryMap} onPress={onViewOnMap}>
+          <Icon name="map" size={12} color={C.gold} />
+          <Text style={s.daySummaryMapText}>View on Map</Text>
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 }
 
-function DaySection({ day, isActive, onEdit }: { day: TripPlanDay; isActive: boolean; onEdit?: () => void }) {
+function DaySection({ day, isActive, onEdit, onViewOnMap }: { day: TripPlanDay; isActive: boolean; onEdit?: () => void; onViewOnMap?: () => void }) {
   const stops = (day.stops ?? []) as TripPlanStop[];
   if (!isActive) return null;
   const lunchAfter = stops.length >= 4 ? 2 : -1;
@@ -173,7 +175,7 @@ function DaySection({ day, isActive, onEdit }: { day: TripPlanDay; isActive: boo
           <StopCard key={el.stop.id ?? i} stop={el.stop} index={el.idx} total={stops.length} dayStops={stops} />
         )
       )}
-      <DaySummary day={day} stops={stops} />
+      <DaySummary day={day} stops={stops} onViewOnMap={onViewOnMap} />
     </View>
   );
 }
@@ -190,9 +192,9 @@ function MetaChip({ icon, label, sub }: { icon: string; label: string; sub?: str
   );
 }
 
-type Props = { trip: TripPlan; onEditDay?: (day: TripPlanDay) => void };
+type Props = { trip: TripPlan; onEditDay?: (day: TripPlanDay) => void; onViewOnMap?: () => void };
 
-export function PreviewItinerarySummary({ trip, onEditDay }: Props) {
+export function PreviewItinerarySummary({ trip, onEditDay, onViewOnMap }: Props) {
   const days = (trip.tripDays ?? []) as TripPlanDay[];
   const [activeDay, setActiveDay] = React.useState(0);
   const totalPlaces = days.reduce((n, d) => n + (d.stops?.length ?? 0), 0);
@@ -228,7 +230,7 @@ export function PreviewItinerarySummary({ trip, onEditDay }: Props) {
       </ScrollView>
 
       {days.map((day, i) => (
-        <DaySection key={day.id ?? i} day={day} isActive={i === activeDay} onEdit={onEditDay ? () => onEditDay(day) : undefined} />
+        <DaySection key={day.id ?? i} day={day} isActive={i === activeDay} onEdit={onEditDay ? () => onEditDay(day) : undefined} onViewOnMap={onViewOnMap} />
       ))}
     </ScrollView>
   );

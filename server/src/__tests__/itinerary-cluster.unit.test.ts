@@ -2354,5 +2354,107 @@ describe('intra-region intelligence — proximity + continuity', () => {
     const prefixes = days.map((d) => d[0]?.id.charAt(0));
     expect(new Set(prefixes).size).toBe(5);
   });
+
+  it('compact multi-day city: 10 places in a single city (Indore-like) populates all 3 days without blank days', () => {
+    const origin = { lat: 22.7196, lng: 75.8577 };
+    const pool = [
+      place('rajwada', 'Rajwada', { lat: 22.7196, lng: 75.8577, editorialPriority: 5, category: 'monument' }),
+      place('sarafa', 'Sarafa', { lat: 22.7180, lng: 75.8550, editorialPriority: 5, category: 'market' }),
+      place('kanch', 'Kanch Mandir', { lat: 22.7150, lng: 75.8450, editorialPriority: 4, category: 'temple' }),
+      place('lalbagh', 'Lal Bagh', { lat: 22.6980, lng: 75.8450, editorialPriority: 5, category: 'palace' }),
+      place('chappan', 'Chappan Dukan', { lat: 22.7240, lng: 75.8820, editorialPriority: 4, category: 'market' }),
+      place('khajrana', 'Khajrana Ganesh', { lat: 22.7480, lng: 75.9080, editorialPriority: 5, category: 'temple' }),
+      place('annapurna', 'Annapurna', { lat: 22.6910, lng: 75.8340, editorialPriority: 4, category: 'temple' }),
+      place('regpark', 'Regional Park', { lat: 22.6800, lng: 75.8500, editorialPriority: 4, category: 'park' }),
+      place('nehru', 'Nehru Park', { lat: 22.7160, lng: 75.8750, editorialPriority: 4, category: 'park' }),
+      place('centralmus', 'Central Museum', { lat: 22.7090, lng: 75.8770, editorialPriority: 4, category: 'museum' }),
+    ];
+    const { days } = assignDaysByClusterValue(pool, {
+      days: 3, maxStopsPerDay: 4, maxMinutesPerDay: 420, origin, speedKmh: 30,
+    });
+    expect(days.length).toBe(3);
+    for (let i = 0; i < 3; i++) {
+      expect(days[i]?.length, `day ${i + 1} is empty`).toBeGreaterThan(0);
+    }
+  });
+
+  it('compact multi-day city: 6 places across 3 days populates all 3 days without blank days', () => {
+    const origin = { lat: 22.7196, lng: 75.8577 };
+    const pool = [
+      place('p1', 'Place 1', { lat: 22.7196, lng: 75.8577, editorialPriority: 5, category: 'monument' }),
+      place('p2', 'Place 2', { lat: 22.7180, lng: 75.8550, editorialPriority: 5, category: 'market' }),
+      place('p3', 'Place 3', { lat: 22.7150, lng: 75.8450, editorialPriority: 4, category: 'temple' }),
+      place('p4', 'Place 4', { lat: 22.6980, lng: 75.8450, editorialPriority: 5, category: 'palace' }),
+      place('p5', 'Place 5', { lat: 22.7240, lng: 75.8820, editorialPriority: 4, category: 'market' }),
+      place('p6', 'Place 6', { lat: 22.7480, lng: 75.9080, editorialPriority: 5, category: 'temple' }),
+    ];
+    const { days } = assignDaysByClusterValue(pool, {
+      days: 3, maxStopsPerDay: 4, maxMinutesPerDay: 420, origin, speedKmh: 30,
+    });
+    expect(days.length).toBe(3);
+    for (let i = 0; i < 3; i++) {
+      expect(days[i]?.length, `day ${i + 1} is empty`).toBeGreaterThan(0);
+    }
+  });
+
+  it('human city exploration: thin 1-2 stop final day rescues nearby unvisited spots to >=3 stops and ends evening-friendly', () => {
+    const origin = { lat: 18.922, lng: 72.8347 }; // South Mumbai
+    const pool = [
+      // Zone 1: South Mumbai (4 places)
+      place('gateway', 'Gateway of India', { lat: 18.922, lng: 72.8347, editorialPriority: 5, rating: 4.8, category: 'monument' }),
+      place('csmvs', 'CSMVS Museum', { lat: 18.9269, lng: 72.8327, editorialPriority: 5, rating: 4.7, category: 'museum' }),
+      place('flora', 'Flora Fountain', { lat: 18.9322, lng: 72.8315, rating: 4.3, category: 'heritage' }),
+      place('colaba', 'Colaba Causeway', { lat: 18.918, lng: 72.831, rating: 4.4, category: 'market' }),
+      // Zone 2: Marine Drive / Worli (3 places)
+      place('marine', 'Marine Drive', { lat: 18.944, lng: 72.822, editorialPriority: 5, rating: 4.6, category: 'viewpoint' }),
+      place('chowpatty', 'Girgaum Chowpatty', { lat: 18.9543, lng: 72.8127, editorialPriority: 5, rating: 4.4, category: 'beach' }),
+      place('hajiali', 'Haji Ali Dargah', { lat: 18.9827, lng: 72.8089, editorialPriority: 5, rating: 4.7, category: 'mosque' }),
+      // Zone 3: Bandra (only 2 spots close together)
+      place('linking', 'Linking Road', { lat: 19.064, lng: 72.835, editorialPriority: 4, rating: 4.3, category: 'market' }),
+      place('mountmary', 'Mount Mary Basilica', { lat: 19.0465, lng: 72.8222, editorialPriority: 5, rating: 4.6, category: 'church' }),
+      // Zone 4 (~6.5 km north of Bandra): Juhu Beach sunset
+      place('juhu', 'Juhu Beach', { lat: 19.0988, lng: 72.8264, editorialPriority: 5, rating: 4.5, category: 'beach' }),
+      place('iskcon', 'ISKCON Juhu', { lat: 19.1128, lng: 72.8267, editorialPriority: 4, rating: 4.7, category: 'temple' }),
+    ];
+
+    const { days } = assignDaysByClusterValue(pool, {
+      days: 3,
+      maxStopsPerDay: 5,
+      maxMinutesPerDay: 480,
+      origin,
+      speedKmh: 30,
+    });
+
+    expect(days.length).toBe(3);
+    for (let i = 0; i < 3; i++) {
+      expect(days[i].length, `Day ${i + 1} should never be stuck at 1-2 stops`).toBeGreaterThanOrEqual(3);
+    }
+    // Morning-vs-evening human rhythm: Bandra/Juhu day should put sunset/market spots late rather than temple/church last
+    const bandraDay = days.find((d) => d.some((p) => p.id === 'linking'));
+    expect(bandraDay).toBeDefined();
+    const lastStop = bandraDay![bandraDay!.length - 1];
+    expect(['beach', 'market', 'viewpoint']).toContain(lastStop.category);
+  });
+
+  it('morning-to-sunset route alignment (Girgaum Chowpatty beach not scheduled at 9 AM)', () => {
+    // Day starting right next to beach: reverses / orders morning temple ahead of sunset beach
+    const originNearBeach = { lat: 18.953, lng: 72.813 };
+    const coastalDayPool = [
+      place('chowpatty', 'Girgaum Chowpatty', { lat: 18.9543, lng: 72.8127, editorialPriority: 5, rating: 4.5, category: 'beach' }),
+      place('mahalaxmi', 'Mahalaxmi Temple', { lat: 18.9770, lng: 72.8068, editorialPriority: 5, rating: 4.8, category: 'temple' }),
+      place('hajiali', 'Haji Ali Dargah', { lat: 18.9827, lng: 72.8089, editorialPriority: 5, rating: 4.7, category: 'mosque' }),
+      place('nehru', 'Nehru Planetarium', { lat: 18.9901, lng: 72.8147, editorialPriority: 4, rating: 4.4, category: 'museum' }),
+    ];
+    const { days } = assignDaysByClusterValue(coastalDayPool, {
+      days: 1,
+      maxStopsPerDay: 5,
+      maxMinutesPerDay: 480,
+      origin: originNearBeach,
+      speedKmh: 22,
+    });
+    expect(days[0].length).toBe(4);
+    expect(days[0][0].id).not.toBe('chowpatty');
+    expect(days[0][days[0].length - 1].id).toBe('chowpatty');
+  });
 });
 

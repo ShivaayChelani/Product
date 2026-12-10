@@ -91,4 +91,44 @@ describe('event lifecycle', () => {
       deletedAt: new Date('2026-10-10T12:00:00.000Z'),
     }, new Date('2026-10-10T12:00:00.000Z'))).toBe(false);
   });
+
+  it('isolates and excludes QA and test fixture events from public feeds', () => {
+    const validDate = new Date('2027-03-15T00:00:00.000Z');
+    const now = new Date('2026-10-10T12:00:00.000Z');
+
+    // PALSAFAR QA EVENT 55987017 must be blocked
+    expect(isEventPubliclyVisible({
+      title: 'PALSAFAR QA EVENT 55987017',
+      status: EventStatus.APPROVED,
+      endDate: validDate,
+      deletedAt: null,
+    }, now)).toBe(false);
+
+    // Test events must be blocked
+    expect(isEventPubliclyVisible({
+      title: 'PALSAFAR HOME LIVE EVENT TEST 20261008-0138',
+      status: EventStatus.APPROVED,
+      endDate: validDate,
+      deletedAt: null,
+    }, now)).toBe(false);
+
+    // Real events with partial letter overlap must NOT be blocked
+    expect(isEventPubliclyVisible({
+      title: 'Qatar Cultural Exhibition',
+      status: EventStatus.APPROVED,
+      endDate: validDate,
+      deletedAt: null,
+    }, now)).toBe(true);
+
+    expect(isEventPubliclyVisible({
+      title: 'Taste of Jabalpur Food Carnival',
+      status: EventStatus.APPROVED,
+      endDate: validDate,
+      deletedAt: null,
+    }, now)).toBe(true);
+
+    // SQL and Prisma where clauses must include test exclusions
+    expect(publicEventSqlConditions(now).sql).toContain('e.title !~*');
+    expect(publicEventWhere(now)).toHaveProperty('NOT');
+  });
 });

@@ -1,8 +1,8 @@
 import { prisma } from '../../config/database';
 import { ApiError } from '../../shared/utils/ApiError';
 import { planEnforcementService } from './plan-enforcement.service';
-
 import { generateReceiptNumber } from '../../shared/services/receipt.service';
+import { pickAllowedFields } from '../../shared/security/fieldSecurity';
 
 function normalizeVendorCode(code: string): string {
   return code.trim().toUpperCase();
@@ -25,10 +25,17 @@ export const palPointsPartnerService = {
     defaultMaxDiscountPct?: number;
     diamondPlanSlug?: string;
   }) {
+    const allowedData = pickAllowedFields(input, [
+      'enabled',
+      'defaultPointsRequired',
+      'defaultMaxDiscountPct',
+      'diamondPlanSlug',
+    ] as const);
+
     return prisma.palPointsPartnerConfig.upsert({
       where: { id: 'default' },
-      create: { id: 'default', ...input },
-      update: input,
+      create: { id: 'default', ...allowedData },
+      update: allowedData,
     });
   },
 
@@ -73,6 +80,14 @@ export const palPointsPartnerService = {
     const existing = await prisma.vendorPalPointsPartner.findUnique({ where: { vendorId: vendor.id } });
     if (!existing?.adminEnabled) {
       throw new ApiError(403, 'Pal Points Partner is not enabled for your business. Contact admin.');
+    }
+
+    const config = await this.getGlobalConfig();
+    if (input.pointsRequired !== undefined && input.pointsRequired < config.defaultPointsRequired) {
+      throw new ApiError(400, `Minimum ${config.defaultPointsRequired} Pal Points required.`);
+    }
+    if (input.maxDiscountPct !== undefined && input.maxDiscountPct > config.defaultMaxDiscountPct) {
+      throw new ApiError(400, `Maximum discount is ${config.defaultMaxDiscountPct}%.`);
     }
 
     return prisma.vendorPalPointsPartner.update({
@@ -120,39 +135,52 @@ export const palPointsPartnerService = {
       throw new ApiError(400, `Maximum discount is ${config.defaultMaxDiscountPct}%.`);
     }
 
+    if (input.vendorOfferId) {
+      const ownedVendorOffer = await prisma.vendorOffer.findUnique({
+        where: { id: input.vendorOfferId },
+        select: { id: true, vendorId: true },
+      });
+      if (!ownedVendorOffer || ownedVendorOffer.vendorId !== vendor.id) {
+        throw new ApiError(403, 'You do not have permission to link this vendor offer.');
+      }
+    }
+
+    const allowedOfferData = {
+      title: input.title,
+      discountPct: input.discountPct,
+      minSpend: input.minSpend,
+      maxRedemption: input.maxRedemption,
+      pointsRequired: input.pointsRequired,
+      dailyLimit: input.dailyLimit,
+      monthlyLimit: input.monthlyLimit,
+      validFrom: input.validFrom,
+      validUntil: input.validUntil,
+      terms: input.terms,
+      vendorOfferId: input.vendorOfferId,
+    };
+
     if (input.id) {
-      return prisma.vendorPalPointsPartnerOffer.update({
+      const existingOffer = await prisma.vendorPalPointsPartnerOffer.findUnique({
         where: { id: input.id },
-        data: {
-          title: input.title,
-          discountPct: input.discountPct,
-          minSpend: input.minSpend,
-          maxRedemption: input.maxRedemption,
-          pointsRequired: input.pointsRequired,
-          dailyLimit: input.dailyLimit,
-          monthlyLimit: input.monthlyLimit,
-          validFrom: input.validFrom,
-          validUntil: input.validUntil,
-          terms: input.terms,
-          vendorOfferId: input.vendorOfferId,
-        },
+        select: { id: true, partnerId: true },
+      });
+      if (!existingOffer) {
+        throw new ApiError(404, 'Partner offer not found');
+      }
+      if (existingOffer.partnerId !== partner.id) {
+        throw new ApiError(403, 'You do not have permission to modify this partner offer.');
+      }
+
+      return prisma.vendorPalPointsPartnerOffer.update({
+        where: { id: existingOffer.id },
+        data: allowedOfferData,
       });
     }
 
     return prisma.vendorPalPointsPartnerOffer.create({
       data: {
         partnerId: partner.id,
-        title: input.title,
-        discountPct: input.discountPct,
-        minSpend: input.minSpend,
-        maxRedemption: input.maxRedemption,
-        pointsRequired: input.pointsRequired,
-        dailyLimit: input.dailyLimit,
-        monthlyLimit: input.monthlyLimit,
-        validFrom: input.validFrom,
-        validUntil: input.validUntil,
-        terms: input.terms,
-        vendorOfferId: input.vendorOfferId,
+        ...allowedOfferData,
       },
     });
   },

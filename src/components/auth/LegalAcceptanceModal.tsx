@@ -9,6 +9,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Platform,
+  Alert,
 } from 'react-native';
 import { LegalConsentRow } from './LegalConsentRow';
 import { palette } from '../../config/theme';
@@ -22,7 +23,7 @@ interface LegalAcceptanceModalProps {
   visible: boolean;
   legalVersions: LegalVersions | null;
   /** Called with accepted version numbers when user confirms. */
-  onAccept: (versions: LegalVersions) => void;
+  onAccept: (versions: LegalVersions) => void | Promise<void>;
   /** Called when user cancels — Google login is aborted, no account created. */
   onCancel: () => void;
   /** Navigate to a legal document screen from within the modal. */
@@ -59,9 +60,13 @@ export function LegalAcceptanceModal({
 
   const canContinue = termsAccepted && privacyAccepted && !isLoading && !!legalVersions;
 
-  const handleAccept = useCallback(() => {
+  const handleAccept = useCallback(async () => {
     if (!canContinue || !legalVersions) return;
-    onAccept(legalVersions);
+    try {
+      await onAccept(legalVersions);
+    } catch (err: any) {
+      Alert.alert('Sign-In', err?.message || 'Failed to complete sign-in. Please try again.');
+    }
   }, [canContinue, legalVersions, onAccept]);
 
   const handleCancel = useCallback(() => {

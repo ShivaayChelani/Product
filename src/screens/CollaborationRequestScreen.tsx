@@ -185,6 +185,12 @@ export default function CollaborationRequestScreen() {
         benefitsOffered: selectedBenefits,
       };
 
+      const toValidIsoDate = (raw?: string): string | undefined => {
+        if (!raw) return undefined;
+        const parsed = new Date(raw);
+        return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : undefined;
+      };
+
       await collaborationsApi.create({
         creatorProfileId,
         campaignTitle: campaignTitle.trim(),
@@ -192,8 +198,8 @@ export default function CollaborationRequestScreen() {
         budgetPaise,
         deliverables: [{ type: 'REEL', quantity: 1 }],
         campaignBrief: JSON.stringify(structuredData),
-        expectedShootDate: startDate ? new Date(startDate).toISOString() : undefined,
-        expectedUploadDate: endDate ? new Date(endDate).toISOString() : undefined,
+        expectedShootDate: toValidIsoDate(startDate),
+        expectedUploadDate: toValidIsoDate(endDate),
         contactPerson: contactPerson.trim(),
         contactPhone: contactPhone.trim(),
         contactWhatsApp: contactWhatsApp.trim() || undefined,

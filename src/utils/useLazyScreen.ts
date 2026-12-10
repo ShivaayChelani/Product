@@ -23,12 +23,15 @@ export function useLazyScreen(
   load: () => any,
   key?: string
 ): React.ComponentType<any> {
+  const loadRef = React.useRef(load);
+  loadRef.current = load;
+
   return React.useMemo(() => {
     try {
-      const res = load();
+      const res = loadRef.current();
       return res && typeof res === 'object' && 'default' in res ? res.default : res;
-    } catch (err) {
+    } catch (_err) {
       return () => React.createElement(ScreenLoadError, { name: key });
     }
-  }, [key, load]);
+  }, [key]);
 }

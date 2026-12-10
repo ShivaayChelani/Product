@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
   KeyboardAvoidingView,
   useWindowDimensions,
   Image,
+  BackHandler,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
@@ -92,11 +93,28 @@ export default function BecomeCreatorScreen({ onBack }: { onBack: () => void }) 
   const { width } = useWindowDimensions();
   const { user, setUser: setContextUser } = useUserContext();
 
-  const profile = user.creatorProfile;
-  const parsedPhone = useMemo(() => parsePhone(user.phoneNumber), [user.phoneNumber]);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onHardwareBack = () => {
+      onBack();
+      return true;
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', onHardwareBack);
+    return () => sub.remove();
+  }, [onBack]);
+
+  const profile = user?.creatorProfile;
+  const parsedPhone = useMemo(() => parsePhone(user?.phoneNumber), [user?.phoneNumber]);
 
   // States
-  const [fullName, setFullName] = useState(profile?.fullName || user.displayName || '');
+  const [fullName, setFullName] = useState(profile?.fullName || user?.displayName || '');
   const [dob, setDob] = useState('');
 
   const handleDobChange = (text: string) => {
@@ -111,7 +129,7 @@ export default function BecomeCreatorScreen({ onBack }: { onBack: () => void }) 
     setDob(formatted);
   };
   
-  const [email, setEmail] = useState(user.email || '');
+  const [email, setEmail] = useState(user?.email || '');
   const [phoneCode, setPhoneCode] = useState(parsedPhone.code);
   const [phone, setPhone] = useState(parsedPhone.number);
   
@@ -166,29 +184,45 @@ export default function BecomeCreatorScreen({ onBack }: { onBack: () => void }) 
   };
 
   const pickPortfolio = useCallback(async () => {
-    if (uploadingPortfolio) return;
+    if (uploadingPortfolio || !isMountedRef.current) return;
     if (portfolioItems.length >= 5) {
       Alert.alert('Limit reached', 'You can upload up to 5 files.');
       return;
     }
     try {
-      const result = await launchImageLibrary({
-        mediaType: 'mixed',
-        selectionLimit: Math.max(1, 5 - portfolioItems.length),
-        quality: 0.8,
-        maxWidth: 1920,
-        maxHeight: 1920,
-      });
-      if (result.didCancel) return;
-      const assets = (result.assets || []).filter(a => a.uri);
+      let result: any = null;
+      try {
+        result = await launchImageLibrary({
+          mediaType: 'mixed',
+          selectionLimit: Math.max(1, 5 - portfolioItems.length),
+          quality: 0.8,
+          maxWidth: 1920,
+          maxHeight: 1920,
+        });
+      } catch (nativeErr) {
+        // Fallback for budget Android devices / older photo pickers that fail on 'mixed'
+        result = await launchImageLibrary({
+          mediaType: 'photo',
+          selectionLimit: 1,
+          quality: 0.8,
+          maxWidth: 1920,
+          maxHeight: 1920,
+        });
+      }
+
+      if (!isMountedRef.current || result?.didCancel) return;
+      const assets = (result?.assets || []).filter((a: any) => a.uri);
       if (assets.length === 0) {
-        Alert.alert('No file selected', result.errorMessage || 'Please choose a JPEG, PNG, WebP, or MP4 file.');
+        if (result?.errorMessage) {
+          Alert.alert('Selection cancelled or unavailable', result.errorMessage);
+        }
         return;
       }
 
-      setUploadingPortfolio(true);
+      if (isMountedRef.current) setUploadingPortfolio(true);
       const uploadedItems: PortfolioItem[] = [];
       for (const asset of assets) {
+        if (!isMountedRef.current) return;
         const uri = asset.uri as string;
         const kind: 'image' | 'video' =
           Number(asset.duration) > 0 || String(asset.type || '').toLowerCase().startsWith('video/')
@@ -213,15 +247,22 @@ export default function BecomeCreatorScreen({ onBack }: { onBack: () => void }) 
           remoteUrl: uploaded.url,
         });
       }
-      setPortfolioItems(prev => [...prev, ...uploadedItems].slice(0, 5));
+      if (isMountedRef.current) {
+        setPortfolioItems(prev => [...prev, ...uploadedItems].slice(0, 5));
+      }
     } catch (err: unknown) {
-      Alert.alert('Upload failed', caughtErrorMessage(err, 'Could not upload this file. Please try a JPEG or PNG under 5MB.'));
+      if (isMountedRef.current) {
+        Alert.alert('Upload failed', caughtErrorMessage(err, 'Could not upload this file. Please try a JPEG or PNG under 5MB.'));
+      }
     } finally {
-      setUploadingPortfolio(false);
+      if (isMountedRef.current) {
+        setUploadingPortfolio(false);
+      }
     }
   }, [portfolioItems.length, uploadingPortfolio]);
 
   const submitApplication = async (confirmSwitch: boolean = false) => {
+    if (!isMountedRef.current) return;
     setSubmitting(true);
     try {
       const username = deriveCreatorUsername(fullName);
@@ -246,8 +287,12 @@ export default function BecomeCreatorScreen({ onBack }: { onBack: () => void }) 
       const data = res.data || res;
 
       const updatedUser: UserProfile = {
-        ...user,
-        ...(confirmSwitch ? { roles: (user.roles || []).filter(r => String(r) !== 'VENDOR') } : {}),
+        ...(user || {}),
+        uid: user?.uid || data.id,
+        email: user?.email || email,
+        displayName: user?.displayName || fullName,
+        phoneNumber: user?.phoneNumber || phone,
+        roles: confirmSwitch ? (user?.roles || []).filter(r => String(r) !== 'VENDOR') : (user?.roles || []),
         creatorProfile: {
           id: data.id,
           username: data.username,
@@ -262,7 +307,7 @@ export default function BecomeCreatorScreen({ onBack }: { onBack: () => void }) 
           totalViews: 0,
           verified: false,
         },
-      };
+      } as UserProfile;
       setContextUser(updatedUser);
       Alert.alert('Application Submitted', 'Your creator application is under review.', [{ text: 'OK', onPress: onBack }]);
     } catch (err: unknown) {
@@ -273,9 +318,13 @@ export default function BecomeCreatorScreen({ onBack }: { onBack: () => void }) 
         ]);
         return;
       }
-      Alert.alert('Application Failed', caughtErrorMessage(err, 'Failed to submit.'));
+      if (isMountedRef.current) {
+        Alert.alert('Application Failed', caughtErrorMessage(err, 'Failed to submit.'));
+      }
     } finally {
-      setSubmitting(false);
+      if (isMountedRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 

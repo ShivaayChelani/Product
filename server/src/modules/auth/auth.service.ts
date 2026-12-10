@@ -75,8 +75,27 @@ async function revokeAllRefreshTokens(userId: string): Promise<void> {
   });
 }
 
-const EMAIL_UNAVAILABLE_MESSAGE =
-  'Password reset email could not be sent. Check SMTP credentials and that SMTP_FROM_EMAIL is a verified sender in Brevo (Render env vars).';
+function maskEmailForLogging(rawEmail?: string | null): string | undefined {
+  if (!rawEmail || !rawEmail.includes('@')) return undefined;
+  const [localPart, domain] = rawEmail.split('@');
+  const visible = (localPart || '').slice(0, 3);
+  return `${visible}***@${domain}`;
+}
+
+function getEmailFailureMessage(purpose: string): string {
+  switch (purpose) {
+    case 'register_otp':
+      return 'Verification email could not be sent. Please check your email address or try again shortly.';
+    case 'account_deletion':
+      return 'Account deletion verification code could not be sent. Please try again shortly.';
+    case 'apple_email_completion':
+      return 'Apple account completion verification code could not be sent. Please try again shortly.';
+    case 'password_reset':
+    default:
+      return 'Password reset email could not be sent. Please check your email credentials or try again shortly.';
+  }
+}
+
 
 /**
  * Resolve a Brevo template ID for a purpose. When the Brevo HTTPS API is the
@@ -192,15 +211,21 @@ async function sendVerificationEmailOrThrow(
 ): Promise<void> {
   const sent = await sendTransactionalEmail(input);
   if (!sent) {
-    logger.error(context, 'Verification email send failed — check Render logs for SMTP errors');
-    throw new ApiError(503, EMAIL_UNAVAILABLE_MESSAGE);
+    logger.error(
+      { email: maskEmailForLogging(context.email), purpose: context.purpose },
+      'Verification email send failed — check Render logs for SMTP / Brevo errors',
+    );
+    throw new ApiError(503, getEmailFailureMessage(context.purpose), true, 'EMAIL_SEND_FAILED');
   }
-  logger.info(context, 'Verification code email sent');
+  logger.info(
+    { email: maskEmailForLogging(context.email), purpose: context.purpose },
+    'Verification code email sent',
+  );
 }
 
 async function issueRegisterOtpEmail(canonicalEmail: string): Promise<void> {
   if (!isSmtpConfigured()) {
-    throw new ApiError(503, 'Email verification is unavailable. SMTP is not configured.');
+    throw new ApiError(503, 'Email verification is temporarily unavailable. Please try again shortly.', true, 'EMAIL_UNAVAILABLE');
   }
 
   const templateId = resolveBrevoTemplateId(
@@ -890,10 +915,13 @@ export const authService = {
     const canonicalEmail = user.email;
 
     if (!isSmtpConfigured()) {
-      logger.error({ email: canonicalEmail, purpose }, 'Verification code requested but SMTP is not configured');
+      logger.error(
+        { email: maskEmailForLogging(canonicalEmail), purpose },
+        'Verification code requested but email service is not configured',
+      );
       // Authenticated deletion flow needs an actionable error; public reset must not enumerate.
       if (purpose === 'account_deletion') {
-        throw new ApiError(503, EMAIL_UNAVAILABLE_MESSAGE);
+        throw new ApiError(503, getEmailFailureMessage(purpose), true, 'EMAIL_UNAVAILABLE');
       }
       return { success: true };
     }

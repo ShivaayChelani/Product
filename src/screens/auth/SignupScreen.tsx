@@ -35,7 +35,7 @@ interface LegalMeta {
 
 interface SignupScreenProps {
   onSignup: (name: string, email: string, pass: string, legalMeta: LegalMeta) => Promise<boolean>;
-  onGoogleLogin: () => Promise<boolean>;
+  onGoogleLogin: (legalMeta?: LegalMeta) => Promise<boolean>;
   onAppleLogin?: () => Promise<boolean>;
   onLogin: () => void;
   onBack: () => void;
@@ -179,7 +179,15 @@ export default function SignupScreen({
 
   const handleGoogle = async () => {
     try {
-      await onGoogleLogin();
+      let directLegalMeta: LegalMeta | undefined;
+      if (bothLegalAccepted && legalVersions) {
+        directLegalMeta = {
+          termsVersion: legalVersions.termsVersion,
+          privacyVersion: legalVersions.privacyVersion,
+          platform: Platform.OS === 'ios' ? 'ios' : 'android',
+        };
+      }
+      await onGoogleLogin(directLegalMeta);
     } catch (err: any) {
       Alert.alert('Google Sign-Up', err?.message || 'Google Sign-Up failed. Please try again.');
     }

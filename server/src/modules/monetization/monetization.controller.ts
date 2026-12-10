@@ -161,6 +161,7 @@ export const monetizationController = {
       page,
       limit,
       userId: req.query.userId ? String(req.query.userId) : undefined,
+      includeRawPayload: true,
     });
     res.json({ success: true, ...result });
   }),

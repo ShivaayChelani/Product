@@ -86,6 +86,7 @@ function resolveTestDatabaseEnv() {
 }
 
 export const UNIT_TEST_FILES = [
+  'src/__tests__/postgres-connection-resilience.unit.test.ts',
   'src/__tests__/admin-rbac.test.ts',
   'src/__tests__/canonical.test.ts',
   'src/__tests__/email.test.ts',

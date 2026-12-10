@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Platform,
   Share,
+  Alert,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp, useFocusEffect } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
@@ -228,7 +229,33 @@ export default function PlaceReelsScreen() {
               <Icon name="checkmark-circle" size={14} color="#B7791F" style={{ marginLeft: 4 }} />
             )}
           </View>
-          <TouchableOpacity style={styles.cardMenuBtn}>
+          <TouchableOpacity
+            style={styles.cardMenuBtn}
+            onPress={() => {
+              const actions: Array<{ text: string; onPress?: () => void; style?: 'cancel' }> = [
+                {
+                  text: 'Watch Moment',
+                  onPress: () => navigation.navigate('ReelDetail', { reelId: item.id, reels }),
+                },
+              ];
+              if (item.creator?.username) {
+                actions.push({
+                  text: 'View Creator Profile',
+                  onPress: () => navigation.navigate('CreatorProfile', { username: item.creator!.username! }),
+                });
+              }
+              actions.push({
+                text: 'Share Moment',
+                onPress: () => {
+                  void Share.share({
+                    message: `Watch this Moment from ${placeName} on PalSafar! ${normalizeReelCaption(item.description) || item.title || ''}`.trim(),
+                  }).catch(() => {});
+                },
+              });
+              actions.push({ text: 'Cancel', style: 'cancel' });
+              Alert.alert(item.title || `Moment at ${placeName}`, undefined, actions);
+            }}
+          >
             <Icon name="ellipsis-vertical" size={16} color={COLORS.textMuted} />
           </TouchableOpacity>
         </View>

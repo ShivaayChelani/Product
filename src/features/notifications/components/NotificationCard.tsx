@@ -238,17 +238,17 @@ function NotificationCardComponent({
               <Icon name="person-outline" size={16} color={COLORS.black} style={styles.btnIcon} />
               <Text style={styles.btnPrimaryText}>View Creator Workspace</Text>
             </Pressable>
-            <Pressable style={styles.btnSecondary}>
+            <Pressable style={styles.btnSecondary} onPress={() => navigation.navigate('HowItWorks')}>
               <Text style={styles.btnSecondaryText}>Learn More</Text>
               <Icon name="information-circle-outline" size={16} color={COLORS.textSecondary} style={{ marginLeft: 4 }} />
             </Pressable>
           </>
         ) : isPalPoints ? (
           <>
-            <Pressable style={styles.btnSecondaryIcon}>
+            <View style={styles.btnSecondaryIcon}>
               <Icon name="gift-outline" size={16} color={COLORS.black} style={styles.btnIcon} />
               <Text style={styles.btnSecondaryIconText}>View Only</Text>
-            </Pressable>
+            </View>
             <Pressable style={styles.btnPrimaryOutline} onPress={handlePalPointHistory}>
               <Icon name="time-outline" size={16} color={COLORS.gold} style={styles.btnIcon} />
               <Text style={styles.btnPrimaryOutlineText}>Pal Point History</Text>

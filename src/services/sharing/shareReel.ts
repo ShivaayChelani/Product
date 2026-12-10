@@ -26,7 +26,8 @@ export async function shareReelAndRecord(reel: {
   }
 
   try {
-    await incrementReelShares(reel.id);
+    const { getBaseReelId } = require('../../components/reels/reelFeedPagination');
+    await incrementReelShares(getBaseReelId(reel.id));
   } catch {
     /* Studio reads the server column; a failed PATCH is retried on the next share. */
   }

@@ -23,7 +23,7 @@ export async function getRoutedDistanceFields(
   if (!from || !to) return {};
 
   const route = await getEstimatedTravelTime({ origin: from, destination: to });
-  if (!route || route.source !== 'routing' || !Number.isFinite(route.distanceMeters)) {
+  if (!route || !Number.isFinite(route.distanceMeters)) {
     return {};
   }
 
@@ -46,12 +46,18 @@ export async function withRoutedDistanceFields<T>(
     .slice(limit)
     .map(item => ({ ...item }) as T & RoutedDistanceFields);
 
-  const enriched = await Promise.all(
-    visibleItems.map(async item => {
-      const routed = await getRoutedDistanceFields(origin, getCoords(item));
-      return { ...item, ...routed } as T & RoutedDistanceFields;
-    }),
-  );
+  const enriched: Array<T & RoutedDistanceFields> = [];
+  const BATCH_SIZE = 3;
+  for (let i = 0; i < visibleItems.length; i += BATCH_SIZE) {
+    const chunk = visibleItems.slice(i, i + BATCH_SIZE);
+    const batchResults = await Promise.all(
+      chunk.map(async item => {
+        const routed = await getRoutedDistanceFields(origin, getCoords(item));
+        return { ...item, ...routed } as T & RoutedDistanceFields;
+      }),
+    );
+    enriched.push(...batchResults);
+  }
 
   return [...enriched, ...rest];
 }

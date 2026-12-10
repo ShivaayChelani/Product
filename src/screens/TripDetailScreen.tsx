@@ -11,6 +11,7 @@ import { buildTripExportText } from '../utils/tripExport';
 import { buildSharedTripUrl } from '../services/sharing/shareLinks';
 import { useToast } from '../context/ToastContext';
 import TripItineraryView, { ItineraryTab } from '../components/trip/TripItineraryView';
+import TripBudgetPanel from '../components/trip/TripBudgetPanel';
 import { normalizeTripDays, normalizeTripPlan, stopListKey } from '../utils/normalizeTripPlan';
 import { loadDraftSnapshot } from '../utils/quickAddPlace';
 import { BottomNavigation } from '../components/navigation/BottomNavigation';
@@ -687,7 +688,7 @@ export default function TripDetailScreen({
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#FFFFFF', paddingBottom: contentPadBottom }}>
+    <View style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
       <TripItineraryView
         trip={trip}
         currentDay={currentDay}
@@ -711,6 +712,7 @@ export default function TripDetailScreen({
         regeneratingDay={regeneratingDay}
         regeneratingItinerary={regenerating}
         renderMapTab={() => mapTabContent}
+        renderBudgetTab={() => <TripBudgetPanel trip={trip} />}
       />
 
       <Modal visible={!!noteModal} transparent animationType="slide" onRequestClose={() => setNoteModal(null)}>

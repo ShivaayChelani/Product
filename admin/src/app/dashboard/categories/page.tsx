@@ -7,6 +7,7 @@ import { useNotification } from "@/components/Notification";
 import DataTable from "@/components/DataTable";
 import type { Column } from "@/components/DataTable";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import PromptDialog from "@/components/PromptDialog";
 
 export default function CategoriesPage() {
   const { notify } = useNotification();
@@ -19,6 +20,7 @@ export default function CategoriesPage() {
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
   const [confirm, setConfirm] = useState<{ open: boolean; item?: Category; action?: () => void; title: string; message: string }>({ open: false, title: "", message: "" });
+  const [renameTarget, setRenameTarget] = useState<Category | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -40,11 +42,24 @@ export default function CategoriesPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleRename = (item: Category) => {
-    const name = window.prompt("New category name:", item.name);
-    if (!name?.trim() || name === item.name) return;
-    updateCategory(item.id, { name: name.trim() })
-      .then(() => { notify("success", "Category renamed"); fetchData(); })
-      .catch(() => notify("error", "Failed to rename category"));
+    setRenameTarget(item);
+  };
+
+  const confirmRename = async (name: string) => {
+    if (!renameTarget) return;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === renameTarget.name) {
+      setRenameTarget(null);
+      return;
+    }
+    try {
+      await updateCategory(renameTarget.id, { name: trimmed });
+      notify("success", "Category renamed");
+      setRenameTarget(null);
+      fetchData();
+    } catch {
+      notify("error", "Failed to rename category");
+    }
   };
 
   const handleDelete = (item: Category) => {
@@ -95,6 +110,15 @@ export default function CategoriesPage() {
       </div>
       <DataTable columns={columns} data={items as (Category & Record<string, unknown>)[]} loading={loading} page={page} totalPages={totalPages} totalRecords={totalRecords} hasNext={hasNext} hasPrev={hasPrev} onPageChange={setPage} emptyMessage="No categories found" exportFilename="categories" pageSize={20} />
       <ConfirmDialog open={confirm.open} title={confirm.title} message={confirm.message} onConfirm={() => { confirm.action?.(); setConfirm((p) => ({ ...p, open: false })); }} onCancel={() => setConfirm((p) => ({ ...p, open: false }))} />
+      <PromptDialog
+        open={!!renameTarget}
+        title="Rename Category"
+        label="Category name"
+        initialValue={renameTarget?.name || ""}
+        confirmLabel="Save"
+        onConfirm={confirmRename}
+        onCancel={() => setRenameTarget(null)}
+      />
     </div>
   );
 }

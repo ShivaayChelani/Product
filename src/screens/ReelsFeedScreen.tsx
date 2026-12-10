@@ -13,6 +13,14 @@ import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useUserContext } from '../context/UserContext';
 import { Reel } from '../types';
 import { getReelsFeed, trackReelView } from '../services/reelService';
+import {
+  appendUniqueReels,
+  feedOffsetForPage,
+  generateLoopReelBatch,
+  getBaseReelId,
+  REEL_FEED_PAGE_SIZE,
+  shouldPrefetchNextReels,
+} from '../components/reels/reelFeedPagination';
 import { commitReelLikeToggle, applyReelLikeResult, mergeLikedIds, isReelCurrentlyLiked } from '../services/reels/reelLike';
 import { shareReelAndRecord } from '../services/sharing/shareReel';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -62,15 +70,29 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
   const [followingCreatorIds, setFollowingCreatorIds] = useState<string[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
 
+  const masterPoolRef = useRef<Reel[]>([]);
+  const serverHasMoreRef = useRef(true);
+  const loopCycleRef = useRef(0);
   const loadingMoreRef = useRef(false);
   const fetchGenRef = useRef(0);
+  const pageRef = useRef(1);
+  const hasMoreRef = useRef(true);
+  const initialLoadingRef = useRef(false);
+  const reelsLengthRef = useRef(0);
 
   const insets = useSafeAreaInsets();
 
   const loadFeed = useCallback(async (reset = false, customCategory = activeCategory, customTag = activeTag) => {
-    if (!reset && (loadingMoreRef.current || !hasMore || loading)) return;
+    if (!reset && (loadingMoreRef.current || !hasMoreRef.current || initialLoadingRef.current)) return;
     const gen = reset ? ++fetchGenRef.current : fetchGenRef.current;
     if (reset) {
+      initialLoadingRef.current = true;
+      pageRef.current = 1;
+      serverHasMoreRef.current = true;
+      loopCycleRef.current = 0;
+      hasMoreRef.current = true;
+      setPage(1);
+      setHasMore(true);
       setLoading(true);
       setLoadingMore(false);
       loadingMoreRef.current = false;
@@ -79,37 +101,96 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
       setLoadingMore(true);
     }
 
-    const targetPage = reset ? 1 : page;
+    const targetPage = reset ? 1 : pageRef.current;
     try {
-      const result = await getReelsFeed(
-        reset ? undefined : (targetPage - 1) * 5,
-        5,
-        customCategory,
-        undefined,
-        customTag || undefined,
-      );
+      if (serverHasMoreRef.current) {
+        const result = await getReelsFeed(
+          reset ? undefined : feedOffsetForPage(targetPage),
+          REEL_FEED_PAGE_SIZE,
+          customCategory,
+          undefined,
+          customTag || undefined,
+        );
 
-      if (fetchGenRef.current !== gen) return;
+        if (fetchGenRef.current !== gen) return;
 
-      if (reset) {
-        setReels(result.items || []);
+        const serverItems = result.items || [];
+        if (reset) {
+          masterPoolRef.current = serverItems;
+          serverHasMoreRef.current = result.hasMore && serverItems.length >= REEL_FEED_PAGE_SIZE;
+          pageRef.current = 2;
+
+          let initialList = [...serverItems];
+          // If server has no more pages (e.g. small catalog), immediately prime with loop batch
+          // so the user can swipe continuously without hitting an abrupt end.
+          if (!serverHasMoreRef.current && serverItems.length > 0) {
+            loopCycleRef.current = 1;
+            const loopBatch = generateLoopReelBatch(serverItems, 1, 10);
+            initialList = initialList.concat(loopBatch);
+          }
+          reelsLengthRef.current = initialList.length;
+          setReels(initialList);
+          hasMoreRef.current = serverItems.length > 0;
+          setHasMore(serverItems.length > 0);
+          setError(null);
+        } else {
+          if (serverItems.length > 0) {
+            masterPoolRef.current = appendUniqueReels(masterPoolRef.current, serverItems);
+            serverHasMoreRef.current = result.hasMore && serverItems.length >= REEL_FEED_PAGE_SIZE;
+            pageRef.current = targetPage + 1;
+            setReels(prev => {
+              const merged = appendUniqueReels(prev, serverItems);
+              reelsLengthRef.current = merged.length;
+              return merged;
+            });
+            hasMoreRef.current = true;
+            setHasMore(true);
+          } else {
+            // Server catalog exhausted — seamlessly generate next loop batch
+            serverHasMoreRef.current = false;
+            if (masterPoolRef.current.length > 0) {
+              loopCycleRef.current += 1;
+              const loopBatch = generateLoopReelBatch(masterPoolRef.current, loopCycleRef.current, 10);
+              setReels(prev => {
+                const next = prev.concat(loopBatch);
+                reelsLengthRef.current = next.length;
+                return next;
+              });
+              hasMoreRef.current = true;
+              setHasMore(true);
+            } else {
+              hasMoreRef.current = false;
+              setHasMore(false);
+            }
+          }
+        }
       } else {
-        setReels(prev => {
-          const existingIds = new Set(prev.map(r => r.id));
-          const newItems = (result.items || []).filter(r => !existingIds.has(r.id));
-          return [...prev, ...newItems];
-        });
+        // Endless loop generation for unlimited swiping
+        if (fetchGenRef.current !== gen) return;
+        if (masterPoolRef.current.length > 0) {
+          loopCycleRef.current += 1;
+          const loopBatch = generateLoopReelBatch(masterPoolRef.current, loopCycleRef.current, 10);
+          setReels(prev => {
+            const next = prev.concat(loopBatch);
+            reelsLengthRef.current = next.length;
+            return next;
+          });
+          hasMoreRef.current = true;
+          setHasMore(true);
+        } else {
+          hasMoreRef.current = false;
+          setHasMore(false);
+        }
       }
-      setPage(targetPage + 1);
-      setHasMore(result.hasMore);
-      if (reset) setError(null);
     } catch {
       if (fetchGenRef.current !== gen) return;
       if (reset) setError('Failed to load Moments. Check your connection and try again.');
     } finally {
       if (fetchGenRef.current === gen) {
-        if (reset) setLoading(false);
-        else {
+        if (reset) {
+          initialLoadingRef.current = false;
+          setLoading(false);
+        } else {
           loadingMoreRef.current = false;
           setLoadingMore(false);
         }
@@ -117,7 +198,7 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
         loadingMoreRef.current = false;
       }
     }
-  }, [page, hasMore, activeCategory, activeTag, loading]);
+  }, [activeCategory, activeTag]);
 
   useEffect(() => {
     loadFeed(true, activeCategory, activeTag);
@@ -154,13 +235,14 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
       promptGuestAuth('like Moments');
       return;
     }
-    const target = reels.find(r => r.id === reelId);
-    const currentlyLiked = isReelCurrentlyLiked(reelId, user.likedReels || [], target?.isLiked);
+    const baseId = getBaseReelId(reelId);
+    const target = reels.find(r => getBaseReelId(r.id) === baseId);
+    const currentlyLiked = isReelCurrentlyLiked(baseId, user.likedReels || [], target?.isLiked);
     try {
-      const result = await commitReelLikeToggle(reelId, currentlyLiked, user.uid);
+      const result = await commitReelLikeToggle(baseId, currentlyLiked, user.uid);
       setUser(prev => prev ? {
         ...prev,
-        likedReels: mergeLikedIds(prev.likedReels || [], reelId, result.isLiked),
+        likedReels: mergeLikedIds(prev.likedReels || [], baseId, result.isLiked),
       } : prev);
       setReels(prev => applyReelLikeResult(prev, reelId, result));
     } catch {
@@ -169,6 +251,7 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
   }, [user, setUser, isGuest, promptGuestAuth, reels]);
 
   const handleShare = useCallback(async (reel: Reel) => {
+    const baseId = getBaseReelId(reel.id);
     const result = await shareReelAndRecord(reel);
     if (result === 'unavailable') {
       Alert.alert('Unavailable', 'This Moment cannot be shared.');
@@ -176,7 +259,7 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
     }
     if (result !== 'shared') return;
     setReels(prev => prev.map(r =>
-      r.id === reel.id ? { ...r, shares: (r.shares || 0) + 1 } : r,
+      getBaseReelId(r.id) === baseId ? { ...r, shares: (r.shares || 0) + 1 } : r,
     ));
   }, []);
 
@@ -203,19 +286,21 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
   }, []);
 
   const handleReelViewed = useCallback((reelId: string) => {
-    void trackReelView(reelId).then((recorded) => {
+    const baseId = getBaseReelId(reelId);
+    void trackReelView(baseId).then((recorded) => {
       if (!recorded) return;
       setReels(prev => prev.map(r =>
-        r.id === reelId ? { ...r, views: (r.views || 0) + 1 } : r,
+        getBaseReelId(r.id) === baseId ? { ...r, views: (r.views || 0) + 1 } : r,
       ));
     });
   }, []);
 
   const handleReport = useCallback(async (reelId: string) => {
+    const baseId = getBaseReelId(reelId);
     if (DEV_FLAGS.USE_SERVER_API) {
       try {
         const { socialApi } = require('../services/api/social') as typeof import('../services/api/social');
-        await socialApi.reportReel(reelId, 'Inappropriate content');
+        await socialApi.reportReel(baseId, 'Inappropriate content');
         Alert.alert('Reported', 'Thank you. Our team will review this Moment.');
         return;
       } catch { /* fall through */ }
@@ -268,8 +353,9 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
   }, [navigation]);
 
   const handleCommentAdded = useCallback((reelId: string, newComment: any) => {
+    const baseId = getBaseReelId(reelId);
     setReels(prev => prev.map(r => {
-      if (r.id === reelId) {
+      if (getBaseReelId(r.id) === baseId) {
         const existingComments = Array.isArray(r.comments) ? r.comments : [];
         const currentCount = typeof (r as any).commentsCount === 'number'
           ? (r as any).commentsCount
@@ -315,12 +401,12 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
 
       <ReelFeed
         reels={reels}
-        loading={loading || loadingMore}
+        loading={loading}
         error={error}
         hasMore={hasMore}
         likedReelIds={Array.from(new Set([
-          ...(user?.likedReels || []),
-          ...reels.filter(r => r.isLiked).map(r => r.id),
+          ...(user?.likedReels || []).map(getBaseReelId),
+          ...reels.filter(r => r.isLiked).map(r => getBaseReelId(r.id)),
         ]))}
         followingCreatorIds={followingCreatorIds}
         currentUserId={user?.uid}
@@ -333,7 +419,7 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
             promptGuestAuth('comment on Moments');
             return;
           }
-          setCommentReelId(reelId);
+          setCommentReelId(getBaseReelId(reelId));
         }}
         onShare={handleShare}
         onFollow={handleFollow}
@@ -343,6 +429,16 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
         onRetry={() => loadFeed(true)}
         isTabFocused={isFocused}
         onReelViewed={handleReelViewed}
+        onActiveIndexChange={(index) => {
+          if (shouldPrefetchNextReels(
+            index,
+            reelsLengthRef.current,
+            hasMoreRef.current,
+            loadingMoreRef.current || initialLoadingRef.current,
+          )) {
+            loadFeed(false);
+          }
+        }}
         actionRailPosition={REEL_ACTION_RAIL}
       />
 

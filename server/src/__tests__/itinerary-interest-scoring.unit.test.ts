@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyInterestGate,
+  buildDayTheme,
   INTEREST_CATEGORY_MAP,
 } from '../modules/trips/itineraryEngine';
 
@@ -65,5 +66,22 @@ describe('applyInterestGate (material preference influence)', () => {
   it('ignores pseudo-interests without keywords (hidden gems)', () => {
     const { gated } = applyInterestGate(naturePool as never[], ['hidden gems'], 6);
     expect(gated).toBe(false);
+  });
+
+  it('covers all mobile AI planner interest chips (spiritual, wildlife, beaches, cafes)', () => {
+    expect(INTEREST_CATEGORY_MAP.spiritual).toContain('temple');
+    expect(INTEREST_CATEGORY_MAP.wildlife).toContain('wildlife');
+    expect(INTEREST_CATEGORY_MAP.beaches).toContain('beach');
+    expect(INTEREST_CATEGORY_MAP.cafes).toContain('cafe');
+  });
+
+  it('crafts human-friendly day themes without robotic Local Sightseeing suffixes', () => {
+    const theme = buildDayTheme('Mumbai', [
+      { name: 'Gateway of India', category: 'monument', editorialPriority: 5, rating: 4.8 },
+      { name: 'CSMVS Museum', category: 'museum', editorialPriority: 5, rating: 4.7 },
+      { name: 'Marine Drive', category: 'viewpoint', editorialPriority: 5, rating: 4.6 },
+    ]);
+    expect(theme).not.toMatch(/Local Sightseeing/i);
+    expect(theme).toContain('Gateway of India');
   });
 });

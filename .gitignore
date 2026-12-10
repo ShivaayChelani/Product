@@ -264,3 +264,6 @@ server/reports/*.log
 !server/vitest.integration.config.js
 !server/vitest.shared.js
 !server/vitest.unit.config.js
+
+# Local emulator launch helper
+launch_emulator.bat

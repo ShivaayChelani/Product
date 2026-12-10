@@ -8,7 +8,7 @@ const COLORS = {
   gold: '#111111',
 };
 
-export const HeroBanner = () => {
+export const HeroBanner = ({ onExplorePress }: { onExplorePress?: () => void } = {}) => {
   return (
     <View style={styles.container}>
       <ImageBackground
@@ -19,7 +19,7 @@ export const HeroBanner = () => {
         <View style={styles.overlay}>
           <Text style={styles.title}>Weekend Special Offers</Text>
           <Text style={styles.subtitle}>Save up to 50% on top experiences</Text>
-          <TouchableOpacity style={styles.button} activeOpacity={0.8}>
+          <TouchableOpacity style={styles.button} activeOpacity={0.8} onPress={onExplorePress}>
             <Text style={styles.buttonText}>Explore Offers</Text>
             <Icon name="arrow-forward" size={16} color={COLORS.white} style={styles.icon} />
           </TouchableOpacity>

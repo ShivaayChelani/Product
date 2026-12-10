@@ -23,11 +23,16 @@ const local = loadLocal();
 
 /** Resolve release channel for Sentry environment tagging. */
 function resolveEnvironment(): 'development' | 'staging' | 'production' {
-  if (local.SENTRY_ENVIRONMENT) return local.SENTRY_ENVIRONMENT;
-  if (__DEV__) {
-    return DEV_FLAGS.API_TARGET === 'local' ? 'development' : 'staging';
+  const envVar =
+    (typeof process !== 'undefined' && (process.env?.SENTRY_ENVIRONMENT || process.env?.NODE_ENV)) ||
+    local.SENTRY_ENVIRONMENT;
+  if (envVar === 'production' || envVar === 'staging' || envVar === 'development') {
+    return envVar;
   }
-  return 'production';
+  if (!__DEV__) {
+    return 'production';
+  }
+  return DEV_FLAGS.API_TARGET === 'production' ? 'staging' : 'development';
 }
 
 /**

@@ -19,20 +19,20 @@ export const registerSchema = z.object({
   termsVersion: z.number({ required_error: 'Terms version is required.' }).int().positive('Terms version must be a positive integer.'),
   privacyVersion: z.number({ required_error: 'Privacy version is required.' }).int().positive('Privacy version must be a positive integer.'),
   platform: z.enum(['ios', 'android', 'web']).optional(),
-});
+}).strict();
 
 export const loginSchema = z.object({
   email: emailField,
   password: z.string().min(1, 'Password is required').max(128, 'Password must not exceed 128 characters'),
-});
+}).strict();
 
 export const refreshSchema = z.object({
   refreshToken: z.string().min(1, 'Refresh token is required'),
-});
+}).strict();
 
 export const logoutSchema = z.object({
   refreshToken: z.string().min(1, 'Refresh token is required'),
-});
+}).strict();
 
 // Google login — supports two-phase flow:
 //   Phase 1: { idToken } only → returns requiresLegalAcceptance:true for brand-new accounts.
@@ -70,33 +70,33 @@ export type AppleLoginInput = z.infer<typeof appleLoginSchema>;
 
 export const forgotPasswordSchema = z.object({
   email: emailField,
-});
+}).strict();
 
 export const resetPasswordSchema = z.object({
   email: emailField,
   token: z.string().min(1, 'Token/Code is required'),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128, 'Password must not exceed 128 characters').regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])/, 'Password must contain uppercase, lowercase, number, and special character'),
-});
+}).strict();
 
 export const verifyResetOtpSchema = z.object({
   email: emailField,
   token: z.string().min(8, 'Verification code must be 8 characters').max(8),
-});
+}).strict();
 
 export const requestLoginOtpSchema = z.object({
   email: emailField,
-});
+}).strict();
 
 export const loginWithOtpSchema = verifyResetOtpSchema;
 
 export const verifyRegisterEmailSchema = z.object({
   email: emailField,
   token: z.string().min(8, 'Verification code must be 8 characters').max(8),
-});
+}).strict();
 
 export const resendRegisterOtpSchema = z.object({
   email: emailField,
-});
+}).strict();
 
 export const updateProfileSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100).optional(),
@@ -104,7 +104,7 @@ export const updateProfileSchema = z.object({
   interests: z.array(z.string()).optional(),
   avatarStyle: z.number().int().min(0).max(10).optional(),
   avatar: z.string().nullable().optional(),
-});
+}).strict();
 
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
@@ -116,7 +116,7 @@ export type ResendRegisterOtpInput = z.infer<typeof resendRegisterOtpSchema>;
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
   newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128, 'Password must not exceed 128 characters').regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])/, 'Password must contain uppercase, lowercase, number, and special character'),
-});
+}).strict();
 
 export const deleteAccountSchema = z.object({
   password: z.string().min(1, 'Password is required'),
@@ -125,15 +125,15 @@ export const deleteAccountSchema = z.object({
   }),
   reason: z.string().max(500).optional(),
   otp: z.string().min(4).max(12).optional(),
-});
+}).strict();
 
 export const activeModeSchema = z.object({
   activeMode: z.nativeEnum(Role),
-});
+}).strict();
 
 export const activeRoleAliasSchema = z.object({
   activeRole: z.nativeEnum(Role),
-}).transform(({ activeRole }) => ({ activeMode: activeRole }));
+}).strict().transform(({ activeRole }) => ({ activeMode: activeRole }));
 
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

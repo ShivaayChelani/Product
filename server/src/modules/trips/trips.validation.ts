@@ -69,7 +69,7 @@ export const createTripSchema = z.object({
   pace: paceEnum.optional(),
   timePreference: timePreferenceEnum.optional(),
   avoid: z.array(avoidEnum).optional(),
-});
+}).strict();
 
 export const updateTripSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -88,7 +88,7 @@ export const updateTripSchema = z.object({
   pace: paceEnum.optional(),
   timePreference: timePreferenceEnum.optional(),
   avoid: z.array(avoidEnum).optional(),
-});
+}).strict();
 
 export const addStopSchema = z.object({
   placeId: z.string().min(1, 'placeId is required'),
@@ -104,11 +104,11 @@ export const addStopSchema = z.object({
   notes: z.string().max(2000).optional(),
   reason: z.string().max(500).optional(),
   isPinned: z.boolean().optional(),
-});
+}).strict();
 
 export const reorderStopsSchema = z.object({
   stopIds: z.array(z.string().min(1)).min(1).max(100),
-});
+}).strict();
 
 export const updateStopSchema = z.object({
   order: z.number().int().min(0).optional(),
@@ -127,20 +127,20 @@ export const updateStopSchema = z.object({
     id: z.string(),
     text: z.string(),
     done: z.boolean().default(false),
-  })).optional(),
+  }).strict()).optional(),
   reminders: z.array(z.object({
     id: z.string(),
     text: z.string(),
     time: z.string().optional(),
-  })).optional(),
+  }).strict()).optional(),
   photoAttachments: z.array(z.string().url()).optional(),
   voiceNotes: z.array(z.string().url()).optional(),
-});
+}).strict();
 
 export const addCollaboratorSchema = z.object({
   userId: z.string(),
   role: z.enum(['VIEWER', 'EDITOR', 'OWNER']).default('EDITOR'),
-});
+}).strict();
 
 function customBudgetSatisfied(data: { budget?: string; customBudgetAmount?: number; tripId?: string }): boolean {
   if (data.budget !== 'CUSTOM') return true;

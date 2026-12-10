@@ -391,7 +391,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (reelsLoadingRef.current || !feedHasMoreRef.current) return;
     setReelsLoading(true);
     try {
-      const result = await reelService.getReelsFeed(feedCursorRef.current, 5);
+      const result = await reelService.getReelsFeed(feedCursorRef.current);
       if (result.items.length > 0) {
         setReels(prev => {
           const existingIds = new Set(prev.map(r => r.id));
@@ -412,7 +412,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setFeedHasMore(true);
     setReelsLoading(true);
     try {
-      const result = await reelService.getReelsFeed(undefined, 5);
+      const result = await reelService.getReelsFeed(undefined);
       setReels(result.items);
       feedCursorRef.current = result.lastDoc;
       setFeedHasMore(result.hasMore);

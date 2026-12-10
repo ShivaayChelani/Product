@@ -738,11 +738,35 @@ export default function SpotDetailScreen({
           <View style={styles.section}>
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle}>Nearby Vendors & Food</Text>
-              <TouchableOpacity><Text style={[styles.seeAllText, { color: colors.primary }]}>See All</Text></TouchableOpacity>
+              <TouchableOpacity
+                onPress={() =>
+                  _navigation.navigate('MainTabs', {
+                    screen: 'Map',
+                    params: { initialMapTab: 'vendors', mapTabKey: Date.now() },
+                  })
+                }
+              >
+                <Text style={[styles.seeAllText, { color: colors.primary }]}>See All</Text>
+              </TouchableOpacity>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.vendorsList}>
               {nearbyVendors.map((vendor, idx) => (
-                <TouchableOpacity key={idx} style={[styles.vendorCard, { backgroundColor: colors.surface }]}>
+                <TouchableOpacity
+                  key={vendor.id || idx}
+                  style={[styles.vendorCard, { backgroundColor: colors.surface }]}
+                  onPress={() => {
+                    if (vendor.id) {
+                      _navigation.navigate('MainTabs', {
+                        screen: 'Map',
+                        params: {
+                          initialMapTab: 'vendors',
+                          selectedVendorId: vendor.id,
+                          mapTabKey: Date.now(),
+                        },
+                      });
+                    }
+                  }}
+                >
                   {hasValidImageUrl(vendor.imageUrl) ? (
                     <Image source={{ uri: vendor.imageUrl }} style={styles.vendorImg} />
                   ) : (
@@ -763,11 +787,32 @@ export default function SpotDetailScreen({
           <View style={styles.section}>
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle}>Discover Moments</Text>
-              <TouchableOpacity><Text style={[styles.seeAllText, { color: colors.primary }]}>See All</Text></TouchableOpacity>
+              <TouchableOpacity
+                onPress={() =>
+                  _navigation.navigate('PlaceReels', {
+                    placeId: spot.id,
+                    placeName: displaySpot.name,
+                    placeCity: displaySpot.city,
+                    placeState: displaySpot.state,
+                  })
+                }
+              >
+                <Text style={[styles.seeAllText, { color: colors.primary }]}>See All</Text>
+              </TouchableOpacity>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.reelsList}>
               {spotReels.map((reel, idx) => (
-                <TouchableOpacity key={idx} style={styles.reelThumbCard}>
+                <TouchableOpacity
+                  key={reel.id || idx}
+                  style={styles.reelThumbCard}
+                  onPress={() =>
+                    _navigation.navigate('ReelDetail', {
+                      reelId: reel.id,
+                      reels: spotReels,
+                      initialIndex: idx,
+                    })
+                  }
+                >
                   {hasValidImageUrl(getReelThumbnail(reel)) ? (
                     <Image source={{ uri: getReelThumbnail(reel) }} style={styles.reelThumbImg} />
                   ) : (

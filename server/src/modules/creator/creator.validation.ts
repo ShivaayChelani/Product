@@ -23,11 +23,11 @@ export const createDraftSchema = z.object({
   placeId: z.string().optional(),
   vendorId: z.string().optional(),
   tags: z.array(z.enum(REEL_TAGS)).max(REEL_TAGS.length).optional(),
-});
+}).strict();
 
 export const reelArchiveSchema = z.object({
   archived: z.boolean(),
-});
+}).strict();
 
 export const updateCreatorProfileSchema = z.object({
   username: z.string().min(3).max(30).optional(),
@@ -40,4 +40,4 @@ export const updateCreatorProfileSchema = z.object({
   facebookUrl: z.string().url().optional().or(z.literal('')),
   languages: z.array(z.string()).optional(),
   portfolioLinks: z.array(z.string()).optional(),
-});
+}).strict();

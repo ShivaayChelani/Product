@@ -86,6 +86,7 @@ export default function TripPreviewScreen() {
       <PreviewItinerarySummary 
         trip={trip} 
         onEditDay={(day) => navigation.navigate('TripBuilder', { tripId: trip.id, editDay: day.id })} 
+        onViewOnMap={() => navigation.navigate('MainTabs', { screen: 'Map' })}
       />
 
       <PreviewFooter

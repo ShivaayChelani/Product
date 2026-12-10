@@ -9,6 +9,7 @@ import { useNotification } from "@/components/Notification";
 import DataTable from "@/components/DataTable";
 import type { Column } from "@/components/DataTable";
 import StatusBadge from "@/components/StatusBadge";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import PageHeader from "@/components/ui/PageHeader";
 
 const ROUTE_MAP: Record<string, string> = {
@@ -30,6 +31,13 @@ export default function UnifiedModerationPage() {
   const [totalRecords, setTotalRecords] = useState(0);
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    variant: "primary" | "danger";
+    action: () => Promise<void>;
+  }>({ open: false, title: "", message: "", variant: "primary", action: async () => {} });
   // Server-side content moderation mutations are gated by requireContentOps
   // (SUPER_ADMIN/ADMIN/OPS_ADMIN/CONTENT_MODERATOR). Keep the read-only queue
   // visible to other roles but hide the mutation buttons to avoid 403 noise.
@@ -57,23 +65,29 @@ export default function UnifiedModerationPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const handleStatus = async (id: string, status: string) => {
+  const handleStatus = (id: string, status: string) => {
     const label = status.toLowerCase().replace(/_/g, " ");
-    const ok = window.confirm(
+    const message =
       status === "REJECTED"
-        ? `Reject this item? This will persist to the database and remove it from the pending queue.`
+        ? "Reject this item? This will persist to the database and remove it from the pending queue."
         : status === "RESOLVED" || status === "APPROVED"
-          ? `Approve/resolve this item? This will persist to the database.`
-          : `Mark as ${label}?`,
-    );
-    if (!ok) return;
-    try {
-      await updateIncidentStatus(id, status);
-      notify("success", `Marked as ${label}`);
-      fetchData();
-    } catch {
-      notify("error", "Failed to update incident");
-    }
+          ? "Approve/resolve this item? This will persist to the database."
+          : `Mark as ${label}?`;
+    setConfirmDialog({
+      open: true,
+      title: status === "REJECTED" ? "Reject Item" : "Approve / Resolve Item",
+      message,
+      variant: status === "REJECTED" ? "danger" : "primary",
+      action: async () => {
+        try {
+          await updateIncidentStatus(id, status);
+          notify("success", `Marked as ${label}`);
+          fetchData();
+        } catch {
+          notify("error", "Failed to update incident");
+        }
+      },
+    });
   };
 
   const columns: Column<UnifiedIncident & Record<string, unknown>>[] = [
@@ -147,6 +161,17 @@ export default function UnifiedModerationPage() {
         </select>
       </div>
       <DataTable columns={columns} data={items as (UnifiedIncident & Record<string, unknown>)[]} loading={loading} page={page} totalPages={totalPages} totalRecords={totalRecords} hasNext={hasNext} hasPrev={hasPrev} onPageChange={setPage} emptyMessage="No pending moderation items" exportFilename="moderation-queue" />
+      <ConfirmDialog
+        open={confirmDialog.open}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        variant={confirmDialog.variant}
+        onConfirm={async () => {
+          await confirmDialog.action();
+          setConfirmDialog((p) => ({ ...p, open: false }));
+        }}
+        onCancel={() => setConfirmDialog((p) => ({ ...p, open: false }))}
+      />
     </div>
   );
 }

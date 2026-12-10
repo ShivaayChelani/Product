@@ -5,6 +5,7 @@ import { pointRulesService } from '../point-rules/pointRules.service';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env';
 import { admobSsvService } from './admob-ssv.service';
+import { pickAllowedFields } from '../../shared/security/fieldSecurity';
 
 const DEFAULT_KEY = 'default';
 export const ADMOB_SSV_TOKEN_PURPOSE = 'admob_ssv';
@@ -58,9 +59,27 @@ export const adsService = {
 
   async update(input: Record<string, unknown>) {
     await this.ensureDefault();
+    const allowedData = pickAllowedFields(input, [
+      'adsEnabled',
+      'killSwitch',
+      'interstitialEnabled',
+      'rewardedEnabled',
+      'nativeEnabled',
+      'interstitialCooldownSec',
+      'rewardedPoints',
+      'interstitialAdUnitIdAndroid',
+      'interstitialAdUnitIdIos',
+      'rewardedAdUnitIdAndroid',
+      'rewardedAdUnitIdIos',
+      'nativeAdUnitIdAndroid',
+      'nativeAdUnitIdIos',
+      'enabledCountries',
+      'enabledAppVersions',
+      'metadata',
+    ] as const);
     return prisma.adConfiguration.update({
       where: { key: DEFAULT_KEY },
-      data: input as any,
+      data: allowedData as any,
     });
   },
 

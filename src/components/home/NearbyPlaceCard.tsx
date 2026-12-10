@@ -12,13 +12,22 @@ import {
   LuxuryTypography,
 } from '../../design/luxuryTravel';
 
+import { useNavigation } from '@react-navigation/native';
+import { ReliableImage } from '../ui/ReliableImage';
+
 export type NearbyPlaceItem = {
   id: string;
   name: string;
   imageUri?: string | null;
+  images?: string[];
+  category?: string;
   rating?: number | null;
+  reviewCount?: number;
   distance: string;
   isOpen?: boolean;
+  latitude?: number;
+  longitude?: number;
+  vicinity?: string;
 };
 
 type Props = {
@@ -38,7 +47,20 @@ function NearbyPlaceCardComponent({
   onPress,
   onToggleWishlist,
 }: Props) {
+  const navigation = useNavigation<any>();
   const theme = getLuxuryTheme('light');
+
+  const handleOpenAddPhoto = React.useCallback(() => {
+    navigation.navigate('UploadPlacePhoto', {
+      place: {
+        id: item.id,
+        name: item.name,
+        location: item.vicinity || 'India',
+        latitude: item.latitude,
+        longitude: item.longitude,
+      },
+    });
+  }, [navigation, item]);
 
   return (
     <Animated.View entering={FadeInUp.delay(index * 60).duration(420)}>
@@ -48,15 +70,19 @@ function NearbyPlaceCardComponent({
         activeScale={0.97}
       >
         <View style={styles.imageWrap}>
-          {hasValidImageUrl(item.imageUri) ? (
-            <Image
-              source={sizedImageSource(item.imageUri, width * 2, 296)}
-              style={styles.image}
-              resizeMode="cover"
-            />
-          ) : (
-            <ImageComingSoon style={styles.image} compact />
-          )}
+          <ReliableImage
+            sourceUri={item.imageUri}
+            candidateUris={item.images}
+            category={item.category}
+            entityId={item.id}
+            entityType="place"
+            placeName={item.name}
+            width={width * 2}
+            height={296}
+            style={styles.image}
+            resizeMode="cover"
+            onAddPhotoPress={handleOpenAddPhoto}
+          />
           <View style={styles.distanceBadge}>
             <Text style={[LuxuryTypography.label, { color: theme.textPrimary }]}>
               {item.distance}

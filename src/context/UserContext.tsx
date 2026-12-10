@@ -38,7 +38,7 @@ interface UserContextType {
   isLoggingOut: boolean;
   setUser: React.Dispatch<React.SetStateAction<UserProfile>>;
   setIsAuthenticated: React.Dispatch<React.SetStateAction<boolean>>;
-  onGoogleLogin: () => Promise<boolean>;
+  onGoogleLogin: (legalMeta?: LegalMeta) => Promise<boolean>;
   onAppleLogin: () => Promise<boolean>;
   onLogin: (
     email: string,
@@ -228,10 +228,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [appleEmailError, setAppleEmailError] = useState<string | null>(null);
   const [appleEmailLoading, setAppleEmailLoading] = useState(false);
 
-  const onGoogleLogin = useCallback(async (): Promise<boolean> => {
+  const onGoogleLogin = useCallback(async (legalMeta?: LegalMeta): Promise<boolean> => {
     setAuthLoading(true);
     try {
-      const result = await googleLogin();
+      const result = await googleLogin(legalMeta);
       if (!result) return false;
 
       // Phase 1: new Google account needs legal acceptance — show modal

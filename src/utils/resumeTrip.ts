@@ -137,7 +137,8 @@ export async function resolveTripResume(options?: {
         progressPct: 0,
       };
     }
-  } catch (err) {
+  } catch {
+    // ignore
   }
 
   return { kind: 'hub', stopCount: 0, progressPct: 0 };
@@ -152,7 +153,8 @@ export async function getActiveItineraryPlaceIds(): Promise<string[]> {
       const ids = flattenTripPlaceIds(trip);
       if (ids.length) return ids;
     }
-  } catch (err) {
+  } catch {
+    // ignore
   }
   return [];
 }
@@ -166,7 +168,8 @@ export async function getActiveItineraryEventIds(): Promise<string[]> {
       const ids = flattenTripEventIds(trip);
       if (ids.length) return ids;
     }
-  } catch (err) {
+  } catch {
+    // ignore
   }
   return [];
 }

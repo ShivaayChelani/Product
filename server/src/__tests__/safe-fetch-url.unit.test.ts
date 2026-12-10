@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import dns from 'dns/promises';
+import { describe, it, expect, vi } from 'vitest';
 import { assertSafeExternalUrl, isPrivateOrLocalIp } from '../shared/utils/safeFetchUrl';
 
 async function expectBlocked(raw: string) {
@@ -40,7 +41,16 @@ describe('safeFetchUrl SSRF guard (M-06)', () => {
   });
 
   it('allows public HTTPS URLs', async () => {
-    const url = await assertSafeExternalUrl('https://images.unsplash.com/photo-1');
-    expect(url.protocol).toBe('https:');
+    const lookupSpy = vi
+      .spyOn(dns, 'lookup')
+      .mockResolvedValue([{ address: '151.101.1.1', family: 4 }] as any);
+    try {
+      const url = await assertSafeExternalUrl('https://images.unsplash.com/photo-1');
+      expect(url.protocol).toBe('https:');
+    } finally {
+      lookupSpy.mockRestore();
+    }
+    const literalIp = await assertSafeExternalUrl('https://1.1.1.1/photo.jpg');
+    expect(literalIp.hostname).toBe('1.1.1.1');
   });
 });

@@ -248,21 +248,42 @@ function buildEnvChecks(): EnvCheck[] {
   return checks;
 }
 
+let sharedDirectPrisma: PrismaClient | null = null;
+
+function getDirectPrismaClient(): PrismaClient | null {
+  const directUrl = process.env.DIRECT_URL?.trim();
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (!directUrl || directUrl === databaseUrl) return null;
+
+  if (!sharedDirectPrisma) {
+    const separator = directUrl.includes('?') ? '&' : '?';
+    const normalizedDirectUrl = directUrl.includes('connection_limit=')
+      ? directUrl
+      : `${directUrl}${separator}connection_limit=1&connect_timeout=10`;
+
+    sharedDirectPrisma = new PrismaClient({
+      datasources: { db: { url: normalizedDirectUrl } },
+    });
+  }
+  return sharedDirectPrisma;
+}
+
+export async function disconnectDirectPrisma(): Promise<void> {
+  if (sharedDirectPrisma) {
+    const client = sharedDirectPrisma;
+    sharedDirectPrisma = null;
+    await client.$disconnect().catch(() => {});
+  }
+}
+
 async function pingDirectConnection(): Promise<{
   ok: boolean;
   latencyMs: number;
   error?: string;
 } | null> {
-  const directUrl = process.env.DIRECT_URL?.trim();
-  const databaseUrl = process.env.DATABASE_URL?.trim();
-  if (!directUrl || directUrl === databaseUrl) return null;
-
-  const directPrisma = new PrismaClient({ datasources: { db: { url: directUrl } } });
-  try {
-    return await measureLatency(() => directPrisma.$queryRaw`SELECT 1`);
-  } finally {
-    await directPrisma.$disconnect().catch(() => {});
-  }
+  const directClient = getDirectPrismaClient();
+  if (!directClient) return null;
+  return measureLatency(() => directClient.$queryRaw`SELECT 1`);
 }
 
 export const databaseAdminService = {

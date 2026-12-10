@@ -16,9 +16,7 @@ async function proxy(request: NextRequest, pathParts: string[]) {
 
   const path = pathParts.join("/");
   const url = new URL(`${getBackendApiBaseUrl()}/${path}`);
-  request.nextUrl.searchParams.forEach((value, key) => {
-    url.searchParams.set(key, value);
-  });
+  url.search = request.nextUrl.search;
 
   const headers = new Headers();
   headers.set("Authorization", `Bearer ${token}`);
@@ -57,7 +55,12 @@ async function proxy(request: NextRequest, pathParts: string[]) {
   const backendContentType = backendRes.headers.get("content-type");
   if (backendContentType) responseHeaders.set("content-type", backendContentType);
 
-  return new NextResponse(backendRes.body, {
+  const responseBody =
+    backendRes.status === 204 || backendRes.status === 205 || backendRes.status === 304
+      ? null
+      : backendRes.body;
+
+  return new NextResponse(responseBody, {
     status: backendRes.status,
     headers: responseHeaders,
   });

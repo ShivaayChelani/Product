@@ -277,6 +277,30 @@ export default function CreatorStudioProfileScreen({ onBack }: { onBack?: () => 
     }
   }, [load]);
 
+  const removeAvatar = useCallback(() => {
+    if (!data?.profile.avatar) return;
+    Alert.alert('Remove profile photo?', 'Your avatar will revert to the default placeholder.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            try {
+              setUploadingAvatar(true);
+              await socialApi.updateCreatorProfile({ avatar: '' });
+              await load();
+            } catch (e: any) {
+              Alert.alert('Could not remove photo', e?.message || 'Please try again.');
+            } finally {
+              setUploadingAvatar(false);
+            }
+          })();
+        },
+      },
+    ]);
+  }, [data?.profile.avatar, load]);
+
   const p = data?.profile;
   const displayName = p?.fullName || extractCreatorHandle(p?.username) || user.displayName || 'Creator';
   const handle = creatorAtHandle(p?.username, `@${(user.displayName || 'creator').toLowerCase().replace(/\s+/g, '')}`);
@@ -549,11 +573,21 @@ export default function CreatorStudioProfileScreen({ onBack }: { onBack?: () => 
                   <Text style={styles.photoTitle}>Profile photo</Text>
                   <Text style={styles.photoSub}>JPG, PNG or WebP. Max size 5MB.{'\n'}Recommended: 1024x1024px</Text>
                   <View style={styles.photoActions}>
-                    <TouchableOpacity style={styles.changePhotoBtn}>
+                    <TouchableOpacity
+                      style={styles.changePhotoBtn}
+                      onPress={pickAvatar}
+                      disabled={uploadingAvatar}
+                    >
                       <Icon name="push-outline" size={16} color={C.bronze} />
-                      <Text style={styles.changePhotoText}>Change photo</Text>
+                      <Text style={styles.changePhotoText}>
+                        {uploadingAvatar ? 'Uploading...' : 'Change photo'}
+                      </Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.deletePhotoBtn}>
+                    <TouchableOpacity
+                      style={styles.deletePhotoBtn}
+                      onPress={removeAvatar}
+                      disabled={uploadingAvatar || !data?.profile.avatar}
+                    >
                       <Icon name="trash-outline" size={16} color={C.bronze} />
                     </TouchableOpacity>
                   </View>

@@ -31,6 +31,8 @@ function mapPlaceToSpot(p: PlaceResponse, isHiddenGemFlag?: boolean | number): T
     category,
     difficulty: 'medium',
     imageUrl: p.thumbnail || p.images?.[0],
+    imageUri: p.thumbnail || p.images?.[0],
+    images: p.images || [],
     description: p.description,
     tags: p.tags || [],
     mustVisit: false,

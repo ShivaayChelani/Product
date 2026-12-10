@@ -2,7 +2,7 @@ import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { UserActiveMode, UserPermission, UserProfile } from '../types';
 import { DEV_FLAGS } from '../config/devFlags';
-import { apiClient, authApi } from './api';
+import { apiClient, authApi, type GoogleLoginInput } from './api';
 import {
   ensureGoogleSignInConfigured,
 } from '../config/googleAuth';
@@ -211,7 +211,9 @@ export interface LegalMeta {
  * - Returns { requiresLegalAcceptance: true, idToken } for BRAND-NEW accounts
  * - Returns null if user cancelled Google sign-in
  */
-export async function googleLogin(): Promise<
+export async function googleLogin(
+  legalMeta?: LegalMeta,
+): Promise<
   | { user: UserProfile; session: Session }
   | { requiresLegalAcceptance: true; pendingIdToken: string }
   | null
@@ -250,25 +252,35 @@ export async function googleLogin(): Promise<
       throw missing;
     }
 
-    // Phase 1 backend call — no legal meta
+    // Backend call — if legalMeta was pre-accepted on Signup screen, send it directly
     stage = 'backend-auth';
     logGoogleAuthStage('backend-auth');
-    const result = await authApi.googleLogin({ idToken });
+    const apiInput: GoogleLoginInput = { idToken };
+    if (legalMeta) {
+      apiInput.termsAccepted = true;
+      apiInput.privacyAccepted = true;
+      apiInput.termsVersion = legalMeta.termsVersion;
+      apiInput.privacyVersion = legalMeta.privacyVersion;
+      apiInput.platform = legalMeta.platform;
+    }
+    const result = await authApi.googleLogin(apiInput);
 
     // New account: return signal + idToken for Phase 2
     if ('requiresLegalAcceptance' in result) {
       return { requiresLegalAcceptance: true, pendingIdToken: idToken };
     }
 
-    // Existing user: full session
-    if (!result?.accessToken || !(result as any)?.user?.id) {
+    // Existing user or direct registration: full session
+    const userCandidate = (result as any)?.user;
+    const userId = userCandidate?.id || userCandidate?.userId || userCandidate?.uid;
+    if (!result?.accessToken || !userId) {
       throw new Error('Google Sign-In returned an incomplete session. Please try again.');
     }
 
     stage = 'session';
     let profile: UserProfile;
     try {
-      profile = buildProfileFromApiUser((result as any).user);
+      profile = buildProfileFromApiUser(userCandidate);
       await persistAuthUser(profile);
     } catch {
       await apiClient.setToken(null);
@@ -279,7 +291,7 @@ export async function googleLogin(): Promise<
       user: profile,
       session: {
         userId: profile.uid,
-        email: (result as any).user.email,
+        email: userCandidate.email,
         role: profile.role,
         expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
       },
@@ -321,17 +333,19 @@ export async function finalizeGoogleLogin(
       throw new Error('Legal acceptance was not recorded. Please reload and try again.');
     }
 
-    if (!result?.accessToken || !(result as any)?.user?.id) {
+    const userCandidate = (result as any)?.user;
+    const userId = userCandidate?.id || userCandidate?.userId || userCandidate?.uid;
+    if (!result?.accessToken || !userId) {
       throw new Error('Google Sign-In returned an incomplete session. Please try again.');
     }
 
-    const profile = buildProfileFromApiUser((result as any).user);
+    const profile = buildProfileFromApiUser(userCandidate);
     await persistAuthUser(profile);
     return {
       user: profile,
       session: {
         userId: profile.uid,
-        email: (result as any).user.email,
+        email: userCandidate.email,
         role: profile.role,
         expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
       },

@@ -9,6 +9,7 @@ import DataTable from "@/components/DataTable";
 import type { Column } from "@/components/DataTable";
 import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import PromptDialog from "@/components/PromptDialog";
 import { getVendors, verifyVendor, deleteVendor, resetVendorCode, type Vendor, type VendorStatus } from "@/services/vendors";
 
 const STATUS_TABS = [
@@ -56,6 +57,24 @@ export default function VendorsPage() {
     action: () => Promise<void>;
   }>({ open: false, title: "", message: "", variant: "primary", action: async () => {} });
 
+  const [promptDialog, setPromptDialog] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    label: string;
+    confirmLabel: string;
+    variant: "primary" | "danger";
+    onConfirm: (reason: string) => Promise<void>;
+  }>({
+    open: false,
+    title: "",
+    message: "",
+    label: "Reason",
+    confirmLabel: "Submit",
+    variant: "danger",
+    onConfirm: async () => {},
+  });
+
   const fetchVendors = useCallback(async (status: string, p: number) => {
     setLoading(true);
     try {
@@ -83,11 +102,6 @@ export default function VendorsPage() {
     const isApprove = status === "APPROVED";
     const isChangesRequested = status === "CHANGES_REQUESTED";
     const needsReason = status === "REJECTED" || isChangesRequested;
-    const reason = needsReason
-      ? window.prompt(isChangesRequested ? "Describe the changes required:" : "Provide a rejection reason:")
-      : undefined;
-
-    if (needsReason && !reason?.trim()) return;
 
     const titles: Record<string, string> = {
       APPROVED: "Approve Vendor",
@@ -97,25 +111,43 @@ export default function VendorsPage() {
       PAUSED: "Pause Vendor",
     };
 
+    const runVerify = async (reason?: string) => {
+      setActionLoading(id);
+      try {
+        await verifyVendor(id, status, reason?.trim());
+        notify("success", `Vendor ${status.toLowerCase().replace(/_/g, " ")}`);
+        fetchVendors(activeTab, page);
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "Failed to update vendor");
+      } finally {
+        setActionLoading(null);
+      }
+    };
+
+    if (needsReason) {
+      setPromptDialog({
+        open: true,
+        title: titles[status] || "Update Vendor",
+        message: isChangesRequested ? "Describe what the vendor needs to update." : "Provide a reason for rejecting this vendor.",
+        label: isChangesRequested ? "Changes required" : "Rejection reason",
+        confirmLabel: isChangesRequested ? "Request Changes" : "Reject",
+        variant: status === "REJECTED" ? "danger" : "primary",
+        onConfirm: async (reason) => {
+          setPromptDialog((p) => ({ ...p, open: false }));
+          await runVerify(reason);
+        },
+      });
+      return;
+    }
+
     setConfirmDialog({
       open: true,
       title: titles[status] || "Update Vendor",
       message: isApprove
         ? "Approve this vendor on the same user account? They can switch to Vendor mode without a new login."
         : `Set vendor status to ${status}?`,
-      variant: status === "REJECTED" || status === "SUSPENDED" ? "danger" : "primary",
-      action: async () => {
-        setActionLoading(id);
-        try {
-          await verifyVendor(id, status, reason?.trim());
-          notify("success", `Vendor ${status.toLowerCase().replace(/_/g, " ")}`);
-          fetchVendors(activeTab, page);
-        } catch (err) {
-          notify("error", err instanceof Error ? err.message : "Failed to update vendor");
-        } finally {
-          setActionLoading(null);
-        }
-      },
+      variant: status === "SUSPENDED" ? "danger" : "primary",
+      action: () => runVerify(),
     });
   };
 
@@ -450,6 +482,18 @@ export default function VendorsPage() {
           setConfirmDialog((p) => ({ ...p, open: false }));
         }}
         onCancel={() => setConfirmDialog((p) => ({ ...p, open: false }))}
+      />
+
+      <PromptDialog
+        open={promptDialog.open}
+        title={promptDialog.title}
+        message={promptDialog.message}
+        label={promptDialog.label}
+        confirmLabel={promptDialog.confirmLabel}
+        variant={promptDialog.variant}
+        multiline
+        onConfirm={promptDialog.onConfirm}
+        onCancel={() => setPromptDialog((p) => ({ ...p, open: false }))}
       />
     </div>
   );

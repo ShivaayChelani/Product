@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import type { ClaimStatus } from '@prisma/client';
 import type { CreateCampaignInput, UpdateCampaignInput, CampaignQueryInput } from './campaigns.validation';
 import { publicActiveCampaignsWhere } from './campaign-eligibility';
+import { pickAllowedFields } from '../../shared/security/fieldSecurity';
 
 const ALLOWED_CLAIM_TRANSITIONS: Record<ClaimStatus, ClaimStatus[]> = {
   PENDING: ['APPROVED', 'REJECTED'],
@@ -70,9 +71,25 @@ export const campaignsService = {
       throw new ApiError(400, 'Total winner slots must be at least 1');
     }
     const slots = input.totalWinnerSlots;
+    const allowedData = pickAllowedFields(input, [
+      'name',
+      'description',
+      'imageUrl',
+      'pointsRequired',
+      'maxClaimsPerUser',
+      'startDate',
+      'endDate',
+      'termsAndConditions',
+    ] as const);
+
     return prisma.rewardCampaign.create({
       data: {
-        ...input,
+        ...allowedData,
+        name: input.name,
+        description: input.description,
+        pointsRequired: input.pointsRequired,
+        startDate: input.startDate,
+        endDate: input.endDate,
         totalWinnerSlots: slots,
         remainingWinnerSlots: slots,
         status: input.status || 'ACTIVE',
@@ -88,7 +105,18 @@ export const campaignsService = {
       throw new ApiError(400, 'Total winner slots must be at least 1');
     }
 
-    const dataToUpdate: Record<string, unknown> = { ...input };
+    const dataToUpdate: Record<string, any> = pickAllowedFields(input, [
+      'name',
+      'description',
+      'imageUrl',
+      'pointsRequired',
+      'totalWinnerSlots',
+      'maxClaimsPerUser',
+      'startDate',
+      'endDate',
+      'termsAndConditions',
+      'status',
+    ] as const);
 
     const nextTotal = input.totalWinnerSlots ?? existing.totalWinnerSlots;
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -13,6 +13,7 @@ import { rewardsApi, VendorOfferItem, NearbyReward } from '../services/api';
 import { UserProfile } from '../types';
 import { useUserContext } from '../context/UserContext';
 import HomeSidebar from '../components/HomeSidebar';
+import { loadSavedOfferIds, toggleSavedOfferId } from '../utils/savedOffers';
 
 import { RewardsHeader } from '../components/rewards/RewardsHeader';
 import { HeroBanner } from '../components/rewards/HeroBanner';
@@ -41,14 +42,25 @@ export default function RewardsScreen({
 }: RewardsScreenProps) {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
   
   const [offers, setOffers] = useState<NearbyReward[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [category, setCategory] = useState('all');
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { onLogout } = useUserContext();
+
+  useEffect(() => {
+    void loadSavedOfferIds().then(setSavedIds);
+  }, []);
+
+  const handleToggleSave = useCallback(async (id: string) => {
+    const next = await toggleSavedOfferId(id);
+    setSavedIds(next);
+  }, []);
 
   const fetchOffers = useCallback(async (cat: string) => {
     try {
@@ -112,7 +124,8 @@ export default function RewardsScreen({
               key={offer.id} 
               offer={offer} 
               onPress={onSelectOffer}
-              isSaved={false} // Would hook into user's saved offers array
+              onToggleSave={handleToggleSave}
+              isSaved={savedIds.includes(offer.id)}
             />
           ))}
         </ScrollView>
@@ -127,6 +140,7 @@ export default function RewardsScreen({
       />
 
       <ScrollView 
+        ref={scrollRef}
         style={styles.scrollFlex} 
         contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 24) }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={COLORS.gold} />}
@@ -137,7 +151,7 @@ export default function RewardsScreen({
           <Text style={styles.mainSubtitle}>Discover amazing offers from local businesses around you.</Text>
         </View>
 
-        <HeroBanner />
+        <HeroBanner onExplorePress={() => scrollRef.current?.scrollTo({ y: 240, animated: true })} />
         
         <CategoryTabs 
           selectedCategory={category}
@@ -171,7 +185,7 @@ export default function RewardsScreen({
         onNavigateToRewards={() => navigation.navigate('RewardsWallet')}
         onNavigateToLeaderboard={() => navigation.navigate('Leaderboard')}
         onNavigateToVendorOffers={() => navigation.navigate('VendorOffers')}
-        onNavigateToHiddenGems={() => navigation.navigate('HiddenGems')}
+        onNavigateToHiddenGems={() => navigation.navigate('AddHiddenGem')}
         onNavigateToLegal={() => navigation.navigate('LegalHub')}
         onLogout={onLogout}
         onNavigateToSettings={() => navigation.navigate('Settings')}

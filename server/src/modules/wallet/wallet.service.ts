@@ -382,7 +382,7 @@ export const walletService = {
     const [data, total] = await Promise.all([
       prisma.wallet.findMany({
         where: { palPoints: { gt: 0 }, NOT: { user: { permission: 'ADMIN' } } },
-        orderBy: { palPoints: 'desc' },
+        orderBy: [{ palPoints: 'desc' }, { lifetimeEarned: 'desc' }, { userId: 'asc' }],
         skip,
         take: limit,
         include: {

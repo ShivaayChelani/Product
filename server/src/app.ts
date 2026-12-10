@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
 import { swaggerSpec } from './config/swagger';
-import { prisma } from './config/database';
+import { prisma, isDatabaseShuttingDown, checkDatabaseReadiness } from './config/database';
 import { isFirebaseReady } from './config/firebase';
 import { isSmtpConfigured } from './shared/email/email.service';
 import { errorHandler } from './middleware/errorHandler';
@@ -15,6 +15,7 @@ import { globalLimiter } from './config/rateLimit';
 import { httpLogger, correlationMiddleware } from './config/logger';
 import { initSentry, setupSentryErrorHandler } from './config/sentry';
 import { authenticate as authMiddleware } from './middleware/auth';
+import { rejectPrototypePollution } from './shared/security/fieldSecurity';
 import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
 import placesRoutes, { adminRouter as adminPlacesRoutes, vendorRouter as vendorPlacesRoutes } from './modules/places/places.routes';
@@ -152,6 +153,7 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
+app.use(rejectPrototypePollution);
 app.use(correlationMiddleware);
 app.use(httpLogger);
 
@@ -193,6 +195,23 @@ app.use((req, _res, next) => {
   next();
 });
 
+// Controlled shutdown gatekeeper — reject new traffic when SIGTERM/SIGINT received
+app.use((req, res, next) => {
+  if (isDatabaseShuttingDown()) {
+    if (req.path === '/health' || req.path === '/health/live') {
+      return next();
+    }
+    res.set('Connection', 'close');
+    res.set('Retry-After', '5');
+    return res.status(503).json({
+      success: false,
+      code: 'SERVER_SHUTTING_DOWN',
+      message: 'Server is shutting down, please retry on another instance',
+    });
+  }
+  next();
+});
+
 app.use('/api', globalLimiter);
 
 /** Process liveness — used by Render healthCheckPath. Does NOT probe dependencies. */
@@ -205,14 +224,56 @@ app.get('/health', (_req, res) => {
   });
 });
 
+/** Standard liveness probe for orchestrators */
+app.get('/health/live', (_req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    live: true,
+    uptime: process.uptime(),
+    instanceId: process.env.RENDER_INSTANCE_ID || 'local',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+/** Lightweight database readiness probe */
+app.get('/health/ready', async (_req, res) => {
+  if (isDatabaseShuttingDown()) {
+    return res.status(503).json({
+      status: 'shutting_down',
+      ready: false,
+      uptime: process.uptime(),
+      instanceId: process.env.RENDER_INSTANCE_ID || 'local',
+      timestamp: new Date().toISOString(),
+    });
+  }
+  const isReady = await checkDatabaseReadiness(3000);
+  if (!isReady) {
+    return res.status(503).json({
+      status: 'database_unavailable',
+      ready: false,
+      uptime: process.uptime(),
+      instanceId: process.env.RENDER_INSTANCE_ID || 'local',
+      timestamp: new Date().toISOString(),
+    });
+  }
+  return res.status(200).json({
+    status: 'ok',
+    ready: true,
+    database: 'connected',
+    uptime: process.uptime(),
+    instanceId: process.env.RENDER_INSTANCE_ID || 'local',
+    timestamp: new Date().toISOString(),
+  });
+});
+
 /** Dependency readiness — DB + integration configuration. */
 async function readinessHandler(_req: any, res: any) {
   let database: 'up' | 'down';
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    database = 'up';
-  } catch {
+  if (isDatabaseShuttingDown()) {
     database = 'down';
+  } else {
+    const isReady = await checkDatabaseReadiness(3000);
+    database = isReady ? 'up' : 'down';
   }
 
   const cloudinaryConfigured = Boolean(

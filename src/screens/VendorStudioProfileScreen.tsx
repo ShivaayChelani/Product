@@ -50,7 +50,7 @@ const C = {
   border: '#F2F2F2',
   success: '#111111',
   orange: '#111111',
-  pink: '#E07A9A',
+  pink: '#B7791F',
   purple: '#6B6B6B',
   green: '#111111',
 };
@@ -343,7 +343,7 @@ export default function VendorStudioProfileScreen() {
               value: String(reelCount),
               link: 'View All →',
               color: C.pink,
-              bg: '#FCEAF1',
+              bg: '#F8F0E1',
               icon: 'film-outline' as const,
               onPress: () => navigation.navigate('VendorTabs', { screen: 'Promotions' }),
             },

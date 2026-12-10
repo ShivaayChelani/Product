@@ -110,7 +110,7 @@ export default function MapPlaceDetailCard({
   const [imageError, setImageError] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
 
-  const { effectivePosition } = useLocationContext();
+  const { effectivePosition, hasPermission, requestFreshPosition } = useLocationContext();
   const travelOrigin =
     effectivePosition && isReliableUserPosition(effectivePosition)
       ? { latitude: effectivePosition.latitude, longitude: effectivePosition.longitude }
@@ -126,7 +126,14 @@ export default function MapPlaceDetailCard({
   useEffect(() => {
     setDescriptionExpanded(false);
     setImageError(false);
-  }, [marker.id]);
+    if (!hasPermission) return;
+    const acc = effectivePosition?.accuracy ?? 0;
+    const ageMs = effectivePosition?.timestamp != null ? Date.now() - effectivePosition.timestamp : Infinity;
+    if (!effectivePosition || ageMs > 30_000 || (acc > 0 && acc > 80)) {
+      void requestFreshPosition();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marker.id, hasPermission]);
 
   useEffect(() => {
     translateY.setValue(48);
@@ -289,7 +296,9 @@ export default function MapPlaceDetailCard({
                   <Text style={styles.travelValue}>
                     {formatDriveDistanceMeters(travelTime.distanceMeters)}
                   </Text>
-                  <Text style={styles.travelLabel}>Distance</Text>
+                  <Text style={styles.travelLabel}>
+                    {travelTime.source === 'fallback' ? 'Est. distance' : 'Distance'}
+                  </Text>
                 </View>
               </View>
 
@@ -305,7 +314,9 @@ export default function MapPlaceDetailCard({
                   <Text style={styles.travelValue}>
                     {formatTravelTimeLabel(travelTime)}
                   </Text>
-                  <Text style={styles.travelLabel}>by road</Text>
+                  <Text style={styles.travelLabel}>
+                    {travelTime.source === 'fallback' ? 'Est. drive' : 'by road'}
+                  </Text>
                 </View>
               </View>
             </View>

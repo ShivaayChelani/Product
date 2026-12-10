@@ -7,11 +7,11 @@ export const createRuleSchema = z.object({
   points: z.number().int().min(0),
   category: z.string().optional(),
   isActive: z.boolean().optional(),
-  cooldownSec: z.number().int().positive().optional(),
-  maxDaily: z.number().int().positive().optional(),
-});
+  cooldownSec: z.number().int().min(0).optional(),
+  maxDaily: z.number().int().positive().nullable().optional(),
+}).strict();
 
-export const updateRuleSchema = createRuleSchema.partial();
+export const updateRuleSchema = createRuleSchema.partial().strict();
 
 /**
  * Only rules that map to real wallet awards in server code.

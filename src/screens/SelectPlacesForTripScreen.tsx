@@ -375,7 +375,10 @@ export default function SelectPlacesForTripScreen() {
             </TouchableOpacity>
           )}
         </View>
-        <TouchableOpacity style={styles.filterBtn}>
+        <TouchableOpacity
+          style={styles.filterBtn}
+          onPress={() => setShowMoreCategories(v => !v)}
+        >
           <Icon name="options-outline" size={18} color={C.navy} />
           <Text style={styles.filterBtnText}>Filters</Text>
         </TouchableOpacity>

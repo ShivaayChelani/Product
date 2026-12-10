@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database';
 import { ApiError } from '../../shared/utils/ApiError';
 import { DEFAULT_POINT_RULES, DEPRECATED_POINT_RULE_KEYS } from './pointRules.validation';
+import { pickAllowedFields } from '../../shared/security/fieldSecurity';
 
 export const pointRulesService = {
   async listRules() {
@@ -21,12 +22,23 @@ export const pointRulesService = {
     category?: string;
     isActive?: boolean;
     cooldownSec?: number;
-    maxDaily?: number;
+    maxDaily?: number | null;
   }) {
     const existing = await prisma.pointRule.findUnique({ where: { key: input.key } });
     if (existing) throw new ApiError(409, `Point rule with key '${input.key}' already exists`);
 
-    return prisma.pointRule.create({ data: input });
+    return prisma.pointRule.create({
+      data: {
+        key: input.key,
+        label: input.label,
+        description: input.description,
+        points: input.points,
+        category: input.category,
+        isActive: input.isActive,
+        cooldownSec: input.cooldownSec,
+        maxDaily: input.maxDaily,
+      },
+    });
   },
 
   async updateRule(id: string, input: Partial<{
@@ -47,7 +59,18 @@ export const pointRulesService = {
       if (conflict) throw new ApiError(409, `Point rule with key '${input.key}' already exists`);
     }
 
-    return prisma.pointRule.update({ where: { id }, data: input });
+    const allowedData = pickAllowedFields(input, [
+      'key',
+      'label',
+      'description',
+      'points',
+      'category',
+      'isActive',
+      'cooldownSec',
+      'maxDaily',
+    ] as const);
+
+    return prisma.pointRule.update({ where: { id }, data: allowedData });
   },
 
   async deleteRule(id: string) {

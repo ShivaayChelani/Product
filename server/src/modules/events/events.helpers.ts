@@ -161,12 +161,21 @@ export function mapEventRow(
 }
 
 /**
+ * Detects obvious QA / test fixture titles so they never leak into public production feeds.
+ */
+export function isTestOrQaTitle(title: string | null | undefined): boolean {
+  if (!title) return false;
+  return /(^|[^a-z0-9])(qa|test|dummy|sample|debug|placeholder|smoketest)($|[^a-z0-9])/i.test(title);
+}
+
+/**
  * An event is only publicly listable when it is APPROVED, not finished, and its
  * parent Place (if any) is still visible. Used to post-filter rows when the
  * visibility gate cannot be expressed in SQL (a linked Place is a second table).
  */
 export function isEventPubliclyVisible(
   event: {
+    title?: string;
     status: EventStatus;
     endDate: Date;
     deletedAt?: Date | null;
@@ -176,6 +185,7 @@ export function isEventPubliclyVisible(
 ): boolean {
   if (event.deletedAt) return false;
   if (event.status !== EventStatus.APPROVED) return false;
+  if (isTestOrQaTitle(event.title)) return false;
   if (isEventPastEnd(event, now)) return false;
   return placeVisibilityWhere(event.place ?? null);
 }

@@ -119,8 +119,11 @@ export const vendorsController = {
   }),
 
   listApprovedForMap: catchAsync(async (req: Request, res: Response) => {
+    if (req.destroyed || res.writableEnded) return;
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
-    const vendors = await vendorsService.listApprovedForMap(search);
+    const signal = (req as any).signal;
+    const vendors = await vendorsService.listApprovedForMap(search, signal);
+    if (req.destroyed || res.writableEnded) return;
     sendSuccess(res, vendors);
   }),
 

@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { placesApi } from './api';
-import { redemptionsApi } from './api/redemptions';
 import { parseJsonArray } from '../utils/safeJson';
 
 const SYNC_QUEUE_KEY = 'PALSAFAR_SYNC_QUEUE';
@@ -56,7 +55,8 @@ class SyncService {
           : [];
       }
       await this.migrateLegacyQueue();
-    } catch (err) {
+    } catch {
+      // ignore storage errors
     }
   }
 
@@ -76,7 +76,8 @@ class SyncService {
         }
       }
       await AsyncStorage.removeItem(LEGACY_QUEUE_KEY);
-    } catch (err) {
+    } catch {
+      // ignore legacy migration errors
     }
   }
 
@@ -162,7 +163,8 @@ class SyncService {
   private async saveQueue() {
     try {
       await AsyncStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(this.queue));
-    } catch (err) {
+    } catch {
+      // ignore storage write errors
     }
   }
 }

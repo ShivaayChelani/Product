@@ -67,14 +67,14 @@ function NotificationsHeaderComponent({ onBack, topInset, onMarkAllRead, marking
         </View>
 
         <View style={styles.rightSection}>
-          <TouchableOpacity style={styles.bellBtn}>
+          <View style={styles.bellBtn}>
             <Icon name="notifications-outline" size={24} color={COLORS.headerBlack} />
             {unread > 0 && (
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
               </View>
             )}
-          </TouchableOpacity>
+          </View>
           
           <View style={styles.pointsPill}>
             <PalPointsIcon size={22} />

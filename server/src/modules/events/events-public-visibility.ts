@@ -91,6 +91,15 @@ export const publicEventWhere = (now: Date = new Date()): Prisma.EventWhereInput
     endDate: { gte: cutoff },
     latitude: { not: null },
     longitude: { not: null },
+    NOT: [
+      { title: { contains: 'qa ', mode: 'insensitive' } },
+      { title: { contains: ' qa', mode: 'insensitive' } },
+      { title: { startsWith: 'qa', mode: 'insensitive' } },
+      { title: { contains: 'test', mode: 'insensitive' } },
+      { title: { contains: 'dummy', mode: 'insensitive' } },
+      { title: { contains: 'sample', mode: 'insensitive' } },
+      { title: { contains: 'placeholder', mode: 'insensitive' } },
+    ],
     OR: [
       // A standalone event has nothing to inherit from.
       { linkedPlaceId: null },
@@ -120,6 +129,7 @@ export function publicEventSqlConditions(now: Date = new Date()): { sql: string;
            AND e.latitude IS NOT NULL
            AND e.longitude IS NOT NULL
            AND (e.latitude <> 0 OR e.longitude <> 0)
+           AND e.title !~* '(^|[^a-z0-9])(qa|test|dummy|sample|debug|placeholder)($|[^a-z0-9])'
            AND (e.linked_place_id IS NULL OR (${parentConditions.join(' AND ')}))`,
     params: [cutoff],
   };
@@ -138,6 +148,7 @@ export function appendPublicEventSql(conditions: Prisma.Sql[], now: Date = new D
   conditions.push(Prisma.sql`e.latitude IS NOT NULL AND e.longitude IS NOT NULL`);
   // Belt and braces: never plot Null Island even if a NULL slipped through.
   conditions.push(Prisma.sql`(e.latitude <> 0 OR e.longitude <> 0)`);
+  conditions.push(Prisma.sql`e.title !~* '(^|[^a-z0-9])(qa|test|dummy|sample|debug|placeholder)($|[^a-z0-9])'`);
   // Parent-Place gate, evaluated in SQL so the GIST index still does the
   // filtering and no parent row has to be loaded into JS. A standalone event
   // (no linked Place) passes on the IS NULL branch.

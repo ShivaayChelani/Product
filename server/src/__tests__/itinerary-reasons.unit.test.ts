@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildReason, humanizeCategory } from '../modules/trips/itineraryEngine';
+import { buildReason, estimateLegTransitionMinutes, humanizeCategory } from '../modules/trips/itineraryEngine';
 import type { CandidatePlace } from '../modules/trips/itineraryEngine';
 
 const mkPlace = (over: Partial<CandidatePlace> = {}): CandidatePlace => ({
@@ -63,5 +63,12 @@ describe('buildReason (deterministic copy quality)', () => {
   it('stays factual and concise for unknown-metadata places', () => {
     const reason = buildReason(mkPlace({ category: 'lake' }), [], 0);
     expect(reason).toBe('Lake.');
+  });
+
+  it('estimates realistic urban stop-to-stop transit times with detour & buffer', () => {
+    // 2.6 km across city traffic + parking/entry buffer cannot be 5 mins
+    expect(estimateLegTransitionMinutes(2.6, ['CAR'])).toBeGreaterThanOrEqual(15);
+    expect(estimateLegTransitionMinutes(0.93, ['CAR'])).toBeGreaterThanOrEqual(10);
+    expect(estimateLegTransitionMinutes(0.93, ['WALKING'])).toBeGreaterThanOrEqual(15);
   });
 });

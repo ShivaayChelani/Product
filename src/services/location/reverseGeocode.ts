@@ -13,10 +13,15 @@ export async function resolveCityFromGps(lat: number, lng: number): Promise<Reso
     return cityCache.value;
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const response = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=10&addressdetails=1`,
-      { headers: { 'Accept-Language': 'en', 'User-Agent': 'PalSafar-Mobile/1.0' } },
+      {
+        headers: { 'Accept-Language': 'en', 'User-Agent': 'PalSafar-Mobile/1.0' },
+        signal: controller.signal,
+      },
     );
     if (!response.ok) throw new Error('Geocode failed');
     const data = await response.json();
@@ -42,6 +47,8 @@ export async function resolveCityFromGps(lat: number, lng: number): Promise<Reso
     return value;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

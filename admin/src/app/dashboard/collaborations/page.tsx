@@ -10,14 +10,18 @@ import {
   type AdminCollaborationAnalytics,
 } from "@/services/collaborations";
 import PageHeader from "@/components/ui/PageHeader";
+import PromptDialog from "@/components/PromptDialog";
+import { useNotification } from "@/components/Notification";
 
 export default function CollaborationsAdminPage() {
+  const { notify } = useNotification();
   const [items, setItems] = useState<AdminCollaboration[]>([]);
   const [summary, setSummary] = useState<AdminCollaborationAnalytics | null>(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [suspendId, setSuspendId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -40,11 +44,20 @@ export default function CollaborationsAdminPage() {
     void load();
   }, [load]);
 
-  const handleSuspend = async (id: string) => {
-    const reason = window.prompt("Suspension reason");
-    if (!reason) return;
-    await suspendCollaboration(id, reason);
-    await load();
+  const handleSuspend = (id: string) => {
+    setSuspendId(id);
+  };
+
+  const confirmSuspend = async (reason: string) => {
+    if (!suspendId) return;
+    try {
+      await suspendCollaboration(suspendId, reason);
+      notify("success", "Collaboration suspended");
+      setSuspendId(null);
+      await load();
+    } catch (e: unknown) {
+      notify("error", e instanceof Error ? e.message : "Failed to suspend collaboration");
+    }
   };
 
   return (
@@ -163,6 +176,19 @@ export default function CollaborationsAdminPage() {
           </tbody>
         </table>
       </div>
+
+      <PromptDialog
+        open={!!suspendId}
+        title="Suspend Collaboration"
+        message="Provide a reason for suspending this campaign."
+        label="Suspension reason"
+        placeholder="Reason for suspension..."
+        confirmLabel="Suspend"
+        variant="danger"
+        multiline
+        onConfirm={confirmSuspend}
+        onCancel={() => setSuspendId(null)}
+      />
     </div>
   );
 }

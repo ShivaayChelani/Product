@@ -195,4 +195,49 @@ describe('apiClient error handling', () => {
       jest.useRealTimers();
     }
   });
+
+  it('502 HTML gateway response returns structured SERVER_COLD_START without leaking raw HTML', async () => {
+    const htmlBody = '<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1><p>Render</p></body></html>';
+    const htmlResponse = {
+      ok: false,
+      status: 502,
+      headers: { get: (h: string) => (h.toLowerCase() === 'content-type' ? 'text/html' : null) },
+      json: async () => { throw new Error('Not JSON'); },
+      text: async () => htmlBody,
+    };
+    await setUpFetch(() => Promise.resolve(htmlResponse));
+
+    await expect(apiClient.post('/trips', { name: 'Goa' })).rejects.toMatchObject({
+      status: 502,
+      code: 'SERVER_COLD_START',
+      isGatewayError: true,
+      message: 'Server is waking up. Please retry in a few seconds.',
+    });
+  });
+
+  it('502 on safe GET automatically retries and succeeds if server wakes up', async () => {
+    let callCount = 0;
+    const htmlBody = '<html><body>502 Bad Gateway</body></html>';
+    const htmlResponse = {
+      ok: false,
+      status: 502,
+      headers: { get: (h: string) => (h.toLowerCase() === 'content-type' ? 'text/html' : null) },
+      json: async () => { throw new Error('Not JSON'); },
+      text: async () => htmlBody,
+    };
+    const successBody = { success: true, data: [{ id: '1', name: 'Jaipur' }] };
+
+    await setUpFetch(() => {
+      callCount++;
+      if (callCount === 1) {
+        return Promise.resolve(htmlResponse);
+      }
+      return Promise.resolve(jsonResponse(200, successBody));
+    });
+
+    const out = await apiClient.get('/places');
+    expect(callCount).toBe(2);
+    expect(out).toEqual(successBody);
+  });
 });
+

@@ -309,7 +309,15 @@ export default function CreateVendorReelScreen({ onBack }: CreateVendorReelScree
                 trackColor={{ false: '#E5E5EA', true: '#111111' }}
                 thumbColor="#FFF"
               />
-              <TouchableOpacity style={styles.infoBtn}>
+              <TouchableOpacity
+                style={styles.infoBtn}
+                onPress={() =>
+                  Alert.alert(
+                    'Show on PalSafar Home',
+                    'When enabled, travelers exploring nearby places can discover your business Moment on their Home feed.',
+                  )
+                }
+              >
                 <Icon name="information-circle-outline" size={20} color="#000000" />
               </TouchableOpacity>
             </View>
@@ -317,7 +325,19 @@ export default function CreateVendorReelScreen({ onBack }: CreateVendorReelScree
 
           {/* Previews */}
           <View style={styles.previewRow}>
-            <TouchableOpacity style={styles.previewCard} onPress={() => {}}>
+            <TouchableOpacity
+              style={styles.previewCard}
+              onPress={() => {
+                if (!videoUri) {
+                  Alert.alert('Select Media First', 'Choose a photo or video above to preview your Moment.');
+                  return;
+                }
+                Alert.alert(
+                  title.trim() || 'Moment Preview',
+                  `${caption.trim() || 'No caption added yet.'}\n\nCategory: ${selectedCategory || 'Not selected'}\nHome Feed Boost: ${showOnHome ? 'On' : 'Off'}`,
+                );
+              }}
+            >
               <View style={[styles.previewIconWrap, { backgroundColor: '#F7F6F1' }]}>
                 <Icon name="eye-outline" size={22} color="#111111" />
               </View>
@@ -328,7 +348,19 @@ export default function CreateVendorReelScreen({ onBack }: CreateVendorReelScree
               <Icon name="chevron-forward" size={18} color="#000000" />
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.previewCard} onPress={() => {}}>
+            <TouchableOpacity
+              style={styles.previewCard}
+              onPress={() =>
+                navigation.navigate('MainTabs', {
+                  screen: 'Map',
+                  params: {
+                    initialMapTab: 'vendors',
+                    selectedVendorId: currentVendor?.id,
+                    mapTabKey: Date.now(),
+                  },
+                })
+              }
+            >
               <View style={[styles.previewIconWrap, { backgroundColor: '#F2F2F2' }]}>
                 <Icon name="location-outline" size={22} color="#111111" />
               </View>

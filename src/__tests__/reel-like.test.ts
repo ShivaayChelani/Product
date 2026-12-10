@@ -43,4 +43,15 @@ describe('reel like state', () => {
     expect(isReelCurrentlyLiked('reel_abc12345', [], false)).toBe(false);
     expect(isReelCurrentlyLiked('reel_abc12345', ['reel_abc12345'], false)).toBe(true);
   });
+
+  it('matches virtual loop reel ids to base reel id for liking', () => {
+    const loopReel = { id: 'reel_abc12345__loop_1_0', likes: 4, isLiked: false };
+    const next = applyReelLikeResult([reel, loopReel], 'reel_abc12345__loop_1_0', { isLiked: true, delta: 1 });
+    expect(next[0].isLiked).toBe(true);
+    expect(next[0].likes).toBe(5);
+    expect(next[1].isLiked).toBe(true);
+    expect(next[1].likes).toBe(5);
+
+    expect(isReelCurrentlyLiked('reel_abc12345__loop_1_0', ['reel_abc12345'], false)).toBe(true);
+  });
 });

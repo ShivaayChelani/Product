@@ -24,6 +24,7 @@ import {
 } from './eventFormat';
 import { palette } from '../../config/theme';
 import { sizedImageSource } from '../../utils/imageUrl';
+import { ReliableImage } from '../../components/ui/ReliableImage';
 
 export const EVENT_COLORS = {
   accent: palette.primary,
@@ -79,18 +80,20 @@ function EventCardComponent({ event, onPress, layout = 'feed', style }: Props) {
         accessibilityLabel={event.title}
       >
         <View style={styles.stripMedia}>
-          {imageUri && !imageFailed ? (
-            <Image
-              source={sizedImageSource(imageUri, EVENT_STRIP_CARD_WIDTH * 2, 336)}
-              style={styles.image}
-              resizeMode="cover"
-              onError={() => setImageFailed(true)}
-            />
-          ) : (
-            <View style={styles.imagePlaceholder}>
-              <Icon name="image-outline" size={22} color={EVENT_COLORS.accent} />
-            </View>
-          )}
+          <ReliableImage
+            sourceUri={imageUri}
+            candidateUris={event.images}
+            category={event.eventType}
+            fallbackAsset={require('../../assets/Homescreen_cover.jpeg')}
+            entityId={event.id}
+            entityType="event"
+            width={EVENT_STRIP_CARD_WIDTH * 2}
+            height={336}
+            style={styles.image}
+            containerStyle={StyleSheet.absoluteFillObject}
+            resizeMode="cover"
+            onError={() => setImageFailed(true)}
+          />
           <View style={styles.stripNameScrim}>
             <Text style={styles.stripName} numberOfLines={2}>
               {event.title}
@@ -110,18 +113,20 @@ function EventCardComponent({ event, onPress, layout = 'feed', style }: Props) {
       accessibilityLabel={`${event.title}, ${when}`}
     >
       <View style={isStrip ? styles.stripMedia : styles.media}>
-        {imageUri && !imageFailed ? (
-          <Image
-            source={sizedImageSource(imageUri, 800, 376)}
-            style={styles.image}
-            resizeMode="cover"
-            onError={() => setImageFailed(true)}
-          />
-        ) : (
-          <View style={styles.imagePlaceholder}>
-            <Icon name={eventTypeIcon(event.eventType)} size={isStrip ? 22 : 26} color={EVENT_COLORS.accent} />
-          </View>
-        )}
+        <ReliableImage
+          sourceUri={imageUri}
+          candidateUris={event.images}
+          category={event.eventType}
+          fallbackAsset={require('../../assets/Homescreen_cover.jpeg')}
+          entityId={event.id}
+          entityType="event"
+          width={800}
+          height={376}
+          style={styles.image}
+          containerStyle={StyleSheet.absoluteFillObject}
+          resizeMode="cover"
+          onError={() => setImageFailed(true)}
+        />
         <EventBadges
           lifecycle={lifecycle}
           eventType={event.eventType}

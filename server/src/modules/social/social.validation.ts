@@ -63,7 +63,7 @@ export const applyCreatorSchema = z.object({
   avatar: optionalUrl(),
   // Set when the user has already been warned that applying will retire their Vendor role.
   confirmSwitch: z.boolean().optional(),
-});
+}).strict();
 
 export const updateCreatorProfileSchema = z.object({
   username: usernameField.optional(),
@@ -76,7 +76,7 @@ export const updateCreatorProfileSchema = z.object({
   facebookUrl: optionalLink(500),
   languages: z.array(z.string().min(1).max(50)).max(20).optional(),
   portfolioLinks: z.array(z.string().max(1000)).max(20).optional(),
-});
+}).strict();
 
 const reelTagsSchema = z.array(z.enum(REEL_TAGS)).max(REEL_TAGS.length);
 
@@ -89,7 +89,7 @@ export const createReelSchema = z.object({
   vendorId: z.string().optional(),
   eventId: z.string().optional(),
   tags: reelTagsSchema.optional(),
-});
+}).strict();
 
 export const updateReelSchema = z.object({
   title: z.string().max(200, 'Title must be at most 200 characters').optional(),
@@ -100,18 +100,26 @@ export const updateReelSchema = z.object({
   vendorId: z.string().nullable().optional(),
   eventId: z.string().nullable().optional(),
   tags: reelTagsSchema.optional(),
-}).refine((data) => Object.keys(data).length > 0, {
+}).strict().refine((data) => Object.keys(data).length > 0, {
   message: 'Provide at least one reel field to update.',
 });
 
 export const createCommentSchema = z.object({
   text: z.string().min(1, 'Comment text cannot be empty').max(1000, 'Comment is too long'),
-});
+}).strict();
+
+export const reportReelSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+}).strict();
+
+export const toggleFeatureReelSchema = z.object({
+  featured: z.boolean(),
+}).strict();
 
 export const verifyCreatorSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED', 'PAUSED']),
   rejectionReason: z.string().max(500).optional(),
-}).superRefine((data, ctx) => {
+}).strict().superRefine((data, ctx) => {
   if ((data.status === 'REJECTED' || data.status === 'CHANGES_REQUESTED') && !data.rejectionReason?.trim()) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -125,18 +133,18 @@ export const createCollectionSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
   description: z.string().max(500).optional(),
   isPublic: z.boolean().optional().default(true),
-});
+}).strict();
 
 export const updateCollectionSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   description: z.string().max(500).optional(),
   isPublic: z.boolean().optional(),
-});
+}).strict();
 
 export const addPlaceToCollectionSchema = z.object({
   placeId: z.string().min(1, 'Place ID is required'),
   note: z.string().max(500).optional(),
-});
+}).strict();
 
 export const adminReelReportsQuerySchema = z.object({
   page: z.string().optional(),

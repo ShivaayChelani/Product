@@ -114,7 +114,17 @@ export type RootStackParamList = {
   TreasureHuntSuccess: { huntId: string; rewardCoins: number; completed: boolean; city?: string };
   VendorTabs: NavigatorScreenParams<VendorTabParamList> | undefined;
   CreatorTabs: NavigatorScreenParams<CreatorTabParamList> | undefined;
-  UploadPlacePhoto: undefined;
+  UploadPlacePhoto:
+    | {
+        place?: {
+          id: string;
+          name: string;
+          location?: string;
+          latitude?: number;
+          longitude?: number;
+        };
+      }
+    | undefined;
   TripBuilder: { tripId?: string } | undefined;
   AITripPlanner: undefined;
   SelectPlacesForTrip: {

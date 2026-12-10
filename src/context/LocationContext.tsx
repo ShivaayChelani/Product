@@ -115,6 +115,20 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     });
     setPosition((prev) => {
       if (prev?.timestamp != null && loc.timestamp < prev.timestamp) return prev;
+      // Preserve a recent high-accuracy GPS fix rather than degrading to a coarse jump.
+      const prevAcc = prev?.accuracy ?? 0;
+      const prevAgeMs = prev?.timestamp != null ? loc.timestamp - prev.timestamp : Infinity;
+      if (
+        prev &&
+        prevAcc > 0 &&
+        prevAcc <= 100 &&
+        prevAgeMs >= 0 &&
+        prevAgeMs < 180_000 &&
+        acc > 150 &&
+        acc > prevAcc * 2
+      ) {
+        return prev;
+      }
       return {
         latitude: parsed.latitude,
         longitude: parsed.longitude,
@@ -138,18 +152,30 @@ export function LocationProvider({ children }: { children: ReactNode }) {
 
     if (Geolocation && typeof Geolocation.getCurrentPosition === 'function') {
       Geolocation.getCurrentPosition(
-        (loc) => applyPosition(loc, 1500, 'getCurrent_high'),
+        (loc) => applyPosition(loc, 500, 'getCurrent_high'),
         (error) => {
           logGps('getCurrent_high_error', { code: error.code, message: error.message, permission: hasPermissionRef.current });
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
       );
-      // Faster low-accuracy fallback if high accuracy is slow
+      // Bounded fallback if high accuracy is slow — never accept multi-km cell-tower fixes
       Geolocation.getCurrentPosition(
         (loc) => {
           if (!hasPermissionRef.current) return;
           const acc = loc.coords.accuracy ?? 0;
           const ageMs = loc.timestamp != null ? Date.now() - loc.timestamp : null;
+          if (acc > 500) {
+            logGps('apply_rejected', {
+              source: 'getCurrent_low_fallback',
+              reason: 'coarse_accuracy',
+              accuracyM: acc,
+              ageMs,
+              maxAccuracyM: 500,
+              mocked: loc.mocked === true,
+              permission: hasPermissionRef.current,
+            });
+            return;
+          }
           setPosition((prev) => {
             if (prev) return prev;
             const parsed = parseLatLng(loc.coords.latitude, loc.coords.longitude);
@@ -166,7 +192,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
             }
             logGps('apply_accepted', {
               source: 'getCurrent_low_fallback',
-              reason: 'accepted_uncapped_first_fix',
+              reason: 'accepted_bounded_first_fix',
               accuracyM: acc,
               ageMs,
               mocked: loc.mocked === true,
@@ -184,7 +210,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         (error) => {
           logGps('getCurrent_low_error', { code: error.code, message: error.message, permission: hasPermissionRef.current });
         },
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 10000 },
       );
     }
 
@@ -192,8 +218,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       // interval / fastestInterval are Android-only; omit on iOS.
       const watchOptions =
         Platform.OS === 'android'
-          ? { enableHighAccuracy: true, distanceFilter: 15, interval: 5000, fastestInterval: 2000 }
-          : { enableHighAccuracy: true, distanceFilter: 15 };
+          ? { enableHighAccuracy: true, distanceFilter: 10, interval: 5000, fastestInterval: 2000 }
+          : { enableHighAccuracy: true, distanceFilter: 10 };
       watchIdRef.current = Geolocation.watchPosition(
         (loc) => applyPosition(loc, 500, 'watch_high'),
         (error) => {
@@ -333,7 +359,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       });
       Geolocation.getCurrentPosition(
         (loc) => {
-          applyPosition(loc, 1500, 'fresh_navigate');
+          applyPosition(loc, 500, 'fresh_navigate');
           const parsed = parseLatLng(loc.coords.latitude, loc.coords.longitude);
           const next = parsed
             ? {

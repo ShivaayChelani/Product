@@ -1,5 +1,6 @@
 import { prisma } from '../../config/database';
 import { ApiError } from '../../shared/utils/ApiError';
+import { pickAllowedFields } from '../../shared/security/fieldSecurity';
 import type { CreateRewardInput, UpdateRewardInput, RewardQueryInput } from './rewards.validation';
 import {
   filterEligiblePublicOffers,
@@ -121,9 +122,21 @@ export const rewardsService = {
     const existing = await prisma.rewardCatalog.findUnique({ where: { id } });
     if (!existing) throw new ApiError(404, 'Reward not found');
 
+    const allowedData = pickAllowedFields(input, [
+      'title',
+      'description',
+      'category',
+      'pointsRequired',
+      'value',
+      'imageUrl',
+      'vendorId',
+      'vendorOfferId',
+      'sortOrder',
+    ] as const);
+
     return prisma.rewardCatalog.update({
       where: { id },
-      data: input,
+      data: allowedData,
       include: {
         vendor: { select: { id: true, businessName: true, city: true, state: true, imageUrl: true } },
       },

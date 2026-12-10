@@ -2,6 +2,7 @@ node_modules/
 .env
 import_token.txt
 dist/
+*.log
 
 # Local database recovery backups
 /prisma/migrations_history_20260809/

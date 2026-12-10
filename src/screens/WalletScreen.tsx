@@ -449,14 +449,26 @@ export default function WalletScreen({
 
         <View style={styles.txListHeader}>
           <Text style={styles.sectionHeader}>Transaction History</Text>
-          <TouchableOpacity style={styles.filterBtn}>
+          <TouchableOpacity
+            style={styles.filterBtn}
+            onPress={() =>
+              Alert.alert('Filter Transactions', 'Choose transaction type:', [
+                { text: 'All Transactions', onPress: () => setHistorySubTab('all') },
+                { text: 'Earned Only', onPress: () => setHistorySubTab('earned') },
+                { text: 'Redeemed Only', onPress: () => setHistorySubTab('redeemed') },
+                { text: 'Cancel', style: 'cancel' },
+              ])
+            }
+          >
             <Ionicons
               name="calendar-outline"
               size={16}
               color="#000000"
               style={{ marginRight: 4 }}
             />
-            <Text style={styles.filterBtnText}>Filter</Text>
+            <Text style={styles.filterBtnText}>
+              {historySubTab === 'all' ? 'Filter' : historySubTab === 'earned' ? 'Earned' : 'Redeemed'}
+            </Text>
             <Ionicons
               name="chevron-down"
               size={16}
@@ -949,7 +961,14 @@ export default function WalletScreen({
           <Text style={styles.vendorFooterText}>
             Offers are limited and can be redeemed using your PalPoints.
           </Text>
-          <TouchableOpacity>
+          <TouchableOpacity
+            onPress={() =>
+              navigation.navigate("LegalDocument", {
+                type: "REWARDS_POLICY",
+                title: "Rewards & Redemption Terms",
+              })
+            }
+          >
             <Text style={styles.vendorFooterLink}>
               View Terms & Conditions{" "}
               <Ionicons name="chevron-forward" size={10} />

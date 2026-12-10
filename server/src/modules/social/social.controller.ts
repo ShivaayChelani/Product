@@ -94,6 +94,7 @@ export const socialController = {
   }),
 
   listReels: catchAsync(async (req: any, res: Response) => {
+    if (req.destroyed || res.writableEnded) return;
     const currentUserId = req.user?.id;
     const query = {
       category: req.query.category as string,
@@ -105,7 +106,9 @@ export const socialController = {
       limit: req.query.limit as string,
       q: req.query.q as string,
     };
-    const reels = await socialService.listReels(currentUserId, query);
+    const signal = (req as any).signal;
+    const reels = await socialService.listReels(currentUserId, query, signal);
+    if (req.destroyed || res.writableEnded) return;
     sendSuccess(res, reels);
   }),
 

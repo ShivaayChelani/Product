@@ -4,8 +4,8 @@ import { DEFAULT_ROUTE_COLOR } from '../design/directionsTheme';
 import { INDIA_BOUNDARY_RINGS } from './indiaBoundary';
 
 const INDIA_BOUNDS: [[number, number], [number, number]] = [
-  [6.0, 68.0],
-  [37.5, 98.5],
+  [6.4, 67.8],
+  [37.6, 97.6],
 ];
 
 /**
@@ -344,23 +344,51 @@ function sanitizeColor(color) {
   return /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#00A8A8';
 }
 
+var MAP_INDIA_BOUNDS = ${JSON.stringify(INDIA_BOUNDS)};
+function isInsideIndia(lat, lng) {
+  return typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng)
+    && lat >= MAP_INDIA_BOUNDS[0][0] && lat <= MAP_INDIA_BOUNDS[1][0]
+    && lng >= MAP_INDIA_BOUNDS[0][1] && lng <= MAP_INDIA_BOUNDS[1][1];
+}
+function clampToIndia(lat, lng) {
+  return [
+    Math.min(MAP_INDIA_BOUNDS[1][0], Math.max(MAP_INDIA_BOUNDS[0][0], Number(lat) || 20.5937)),
+    Math.min(MAP_INDIA_BOUNDS[1][1], Math.max(MAP_INDIA_BOUNDS[0][1], Number(lng) || 78.9629)),
+  ];
+}
+
 var map = L.map('map', {
   center: [20.5937, 78.9629],
   zoom: 5,
   zoomControl: false,
   attributionControl: true,
-  maxBounds: ${JSON.stringify(INDIA_BOUNDS)},
-  maxBoundsViscosity: 1,
-  minZoom: 4,
+  maxBounds: MAP_INDIA_BOUNDS,
+  maxBoundsViscosity: 1.0,
+  minZoom: 5,
   maxZoom: 18,
+  inertiaDeceleration: 2800,
+  markerZoomAnimation: false,
+  zoomAnimationThreshold: 4,
 });
 
-/* Streets basemap (OpenStreetMap) */
+/* Dedicated pane above tilePane (200) and below overlayPane (400)/markerPane (600)
+   with generous SVG padding so neighboring countries never peek during drags. */
+map.createPane('indiaMaskPane');
+map.getPane('indiaMaskPane').style.zIndex = '350';
+map.getPane('indiaMaskPane').style.pointerEvents = 'none';
+var maskRenderer = L.svg({ padding: 1.5 });
+
+/* Streets basemap (OpenStreetMap) — throttled tile updates keep scrolling smooth */
 var streetsLayer = L.tileLayer(
   'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
   {
     maxZoom: 19,
+    minZoom: 5,
     noWrap: true,
+    bounds: MAP_INDIA_BOUNDS,
+    updateWhenIdle: true,
+    updateWhenZooming: false,
+    keepBuffer: 2,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }
 );
@@ -374,7 +402,7 @@ streetsLayer.addTo(map);
    view (viscosity 1 fights back instantly), .india-mask keeps the layer
    transparent to gestures, and fill-rule:evenodd (CSS) makes the hole winding
    irrelevant. */
-var indiaMaskStyle = { stroke: false, interactive: false, className: 'india-mask', fillColor: '#0B1220', fillOpacity: 1 };
+var indiaMaskStyle = { pane: 'indiaMaskPane', renderer: maskRenderer, noClip: true, stroke: false, interactive: false, className: 'india-mask', fillColor: '#0B1220', fillOpacity: 1 };
 var WORLD_RING = [[85, -180], [85, 180], [-85, 180], [-85, -180], [85, -180]];
 var INDIA_BOUNDARY_RINGS = ${JSON.stringify(INDIA_BOUNDARY_RINGS)};
 var indiaMaskHoles = INDIA_BOUNDARY_RINGS.map(function(ring) {
@@ -439,92 +467,9 @@ function boxesOverlap(a, b) {
 }
 
 function updateLabelLayout() {
-  var zoom = map.getZoom();
-  var ids = Object.keys(markerLeafletMap);
-  var center = map.getCenter();
-  var nextKey = zoom + ':' + selectedId + ':' + ids.length + ':'
-    + center.lat.toFixed(3) + ':' + center.lng.toFixed(3);
-  if (nextKey === labelLayoutKey) return;
-  labelLayoutKey = nextKey;
-
-  var candidates = ids.map(function(id) {
-    var marker = markerDataMap[id];
-    var leafletMarker = markerLeafletMap[id];
-    if (!marker || !leafletMarker) return null;
-    var ll = leafletMarker.getLatLng();
-    var pt = map.latLngToContainerPoint(ll);
-    return {
-      id: id,
-      marker: marker,
-      x: pt.x,
-      y: pt.y,
-      priority: markerLabelPriority(marker),
-    };
-  }).filter(function(c) {
-    return c && shouldShowLabelByZoom(c.marker, zoom);
-  }).sort(function(a, b) {
-    if (a.id === selectedId) return -1;
-    if (b.id === selectedId) return 1;
-    return b.priority - a.priority;
-  });
-
-  var placed = [];
-  var nextLayout = {};
-
-  candidates.forEach(function(c) {
-    var isSelected = c.id === selectedId;
-    var w = isSelected ? 128 : 112;
-    var h = isSelected ? 56 : (c.marker.distance ? 46 : 38);
-    var offsets = isSelected ? [0, -14, 14, -28, 28] : [0, -12, 12];
-    var chosen = null;
-
-    for (var i = 0; i < offsets.length; i++) {
-      var ox = offsets[i];
-      var box = {
-        x: c.x - w / 2 + ox,
-        y: c.y + 6,
-        w: w,
-        h: h,
-      };
-      var hit = placed.some(function(p) { return boxesOverlap(box, p); });
-      if (!hit) {
-        chosen = { show: true, offsetX: ox };
-        placed.push(box);
-        break;
-      }
-    }
-
-    if (!chosen) {
-      if (isSelected) {
-        chosen = { show: true, offsetX: 0 };
-        placed.push({ x: c.x - w / 2, y: c.y + 6, w: w, h: h });
-      } else {
-        chosen = { show: false, offsetX: 0 };
-      }
-    }
-
-    nextLayout[c.id] = chosen;
-  });
-
-  // Only rebuild icons whose label visibility/offset actually changed (avoids pin blinking).
-  var changedIds = [];
-  ids.forEach(function(id) {
-    var prev = labelLayout[id] || { show: false, offsetX: 0 };
-    var next = nextLayout[id] || { show: false, offsetX: 0 };
-    if (!!prev.show !== !!next.show || Number(prev.offsetX || 0) !== Number(next.offsetX || 0)) {
-      changedIds.push(id);
-    }
-  });
-  // Also refresh selected / previously selected for badge size
-  if (selectedId && changedIds.indexOf(selectedId) < 0) changedIds.push(selectedId);
-
-  labelLayout = nextLayout;
-  changedIds.forEach(function(id) {
-    var m = markerDataMap[id];
-    if (m && markerLeafletMap[id]) {
-      markerLeafletMap[id].setIcon(createIcon(m, selectedId === id));
-    }
-  });
+  // Pin label cards are hidden via CSS (.pin-label-card { display: none !important });
+  // skip expensive latLngToContainerPoint + DOM setIcon rebuilds during pan/zoom.
+  labelLayout = {};
 }
 
 function emitBounds() {
@@ -880,24 +825,28 @@ function preferPin(a, b) {
   return score(a) >= score(b) ? a : b;
 }
 
-/** Drop near-duplicate pins that slipped past RN (local seed + API variants). */
+/** Drop near-duplicate pins in O(N) via ~250m spatial grid buckets; also enforce India-only coords. */
 function collapseNearDuplicateMarkers(markers) {
-  var list = (markers || []).filter(function(m) {
-    return m && m.id && m.lat != null && m.lng != null && !isNaN(Number(m.lat)) && !isNaN(Number(m.lng));
-  });
+  var grid = {};
   var keep = [];
-  list.forEach(function(m) {
-    var merged = false;
-    for (var i = 0; i < keep.length; i++) {
-      var d = haversineKmJs(Number(keep[i].lat), Number(keep[i].lng), Number(m.lat), Number(m.lng));
-      if (d <= 0.25 || (d <= 1.5 && pinNamesSimilar(keep[i].name, m.name))) {
-        keep[i] = preferPin(keep[i], m);
-        merged = true;
-        break;
-      }
+  var list = markers || [];
+  for (var i = 0; i < list.length; i++) {
+    var m = list[i];
+    if (!m || !m.id || m.lat == null || m.lng == null) continue;
+    var lat = Number(m.lat);
+    var lng = Number(m.lng);
+    if (!isInsideIndia(lat, lng)) continue;
+    var gx = Math.round(lat * 400);
+    var gy = Math.round(lng * 400);
+    var key = gx + ':' + gy;
+    var idx = grid[key];
+    if (idx != null) {
+      keep[idx] = preferPin(keep[idx], m);
+    } else {
+      grid[key] = keep.length;
+      keep.push(m);
     }
-    if (!merged) keep.push(m);
-  });
+  }
   return keep;
 }
 
@@ -1026,7 +975,7 @@ function clearSelectedMarker() {
 }
 
 function setUserLocation(lat, lng) {
-  if (lat == null || lng == null || isNaN(lat) || isNaN(lng)) return;
+  if (!isInsideIndia(Number(lat), Number(lng))) return;
   if (userMarker) {
     userMarker.setLatLng([lat, lng]);
     userMarker.setZIndexOffset(500000);
@@ -1046,20 +995,19 @@ function setUserLocation(lat, lng) {
 }
 
 function panTo(lat, lng) {
-  map.panTo([lat, lng], { animate: true, duration: 0.55, easeLinearity: 0.25 });
+  var pt = clampToIndia(lat, lng);
+  map.panTo(pt, { animate: true, duration: 0.45, easeLinearity: 0.25 });
 }
 
 function restoreView(lat, lng, zoom) {
-  map.setView([lat, lng], zoom || map.getZoom(), { animate: false });
+  var pt = clampToIndia(lat, lng);
+  map.setView(pt, Math.max(5, zoom || map.getZoom()), { animate: false });
   emitBounds();
 }
 
 function flyTo(lat, lng, zoom) {
-  map.flyTo([lat, lng], zoom || 13, { duration: 1.2, easeLinearity: 0.25 });
-  setTimeout(function() {
-    emitBounds();
-    send({ type: 'cameraIdle', zoom: map.getZoom() });
-  }, 1250);
+  var pt = clampToIndia(lat, lng);
+  map.flyTo(pt, Math.max(5, zoom || 13), { duration: 0.9, easeLinearity: 0.25 });
 }
 
 function fitIndia() {
@@ -1068,12 +1016,9 @@ function fitIndia() {
 
 function fitBounds(bounds, maxZoom) {
   if (!bounds || !bounds.length) return;
-  var b = L.latLngBounds(bounds);
-  map.fitBounds(b, { padding: [48, 48], maxZoom: maxZoom || 13, animate: true, duration: 1.0 });
-  setTimeout(function() {
-    emitBounds();
-    send({ type: 'cameraIdle', zoom: map.getZoom() });
-  }, 1100);
+  var indiaPoints = bounds.map(function(pt) { return clampToIndia(pt[0], pt[1]); });
+  var b = L.latLngBounds(indiaPoints);
+  map.fitBounds(b, { padding: [48, 48], maxZoom: maxZoom || 13, animate: true, duration: 0.85 });
 }
 
 // Bridge for RN injectJavaScript (more reliable than postMessage on some Android WebViews)
@@ -1192,16 +1137,17 @@ function scheduleLabelLayout() {
   }, 80);
 }
 
+var lastFanZoom = null;
 map.on('zoomend', function() {
   var z = map.getZoom();
-  labelLayoutKey = '';
-  applyCategoryFanOut();
-  updateLabelLayout();
+  if (lastFanZoom == null || Math.abs(z - lastFanZoom) >= 1) {
+    lastFanZoom = z;
+    applyCategoryFanOut();
+  }
   send({ type: 'zoomChanged', zoom: z });
 });
 
 map.on('moveend', function() {
-  scheduleLabelLayout();
   emitBoundsDebounced();
 });
 ${pickMode ? PICK_JS : ''}

@@ -121,7 +121,7 @@ export const createPlaceSchema = z.object({
   bestTimeToVisit: z.record(z.string(), z.string()).optional(),
   bestTimeReason: z.string().max(500).optional(),
   editorialPriority: z.coerce.number().int().min(1).max(5).optional(),
-});
+}).strict();
 
 export const updatePlaceSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -155,16 +155,16 @@ export const updatePlaceSchema = z.object({
   bestTimeToVisit: z.record(z.string(), z.string()).optional(),
   bestTimeReason: z.string().max(500).optional(),
   editorialPriority: z.coerce.number().int().min(1).max(5).optional(),
-});
+}).strict();
 
 export const bulkPlaceStatusSchema = z.object({
   ids: z.array(z.string().min(1)).min(1, 'Select at least one place').max(200, 'Maximum 200 places per batch'),
   status: z.enum(['APPROVED', 'REJECTED']),
-});
+}).strict();
 
 export const bulkPlaceDeleteSchema = z.object({
   ids: z.array(z.string().min(1)).min(1, 'Select at least one place').max(200, 'Maximum 200 places per batch'),
-});
+}).strict();
 
 export const vendorUpdatePlaceSchema = z.object({
   images: z.array(z.string().url()).optional(),
@@ -184,18 +184,18 @@ export const vendorUpdatePlaceSchema = z.object({
   emergencyContact: z.string().max(100).optional(),
   bestTimeToVisit: z.record(z.string(), z.string()).optional(),
   bestTimeReason: z.string().max(500).optional(),
-});
+}).strict();
 
 export const updatePlaceStatusSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED'], { message: 'Status must be APPROVED or REJECTED' }),
   reason: z.string().max(1000).optional(),
-});
+}).strict();
 
 /** Admin reject endpoint — status is implied; body may only carry reason. */
 export const rejectPlaceSchema = z.object({
   reason: z.string().max(1000).optional(),
   status: z.literal('REJECTED').optional(),
-});
+}).strict();
 
 export const nearbyQuerySchema = z.object({
   lat: z.string().refine((v) => !isNaN(parseFloat(v)) && Math.abs(parseFloat(v)) <= 90, {
@@ -269,14 +269,14 @@ export const addImageSchema = z.object({
   url: z.string().url('Valid image URL is required'),
   caption: z.string().max(300).optional(),
   isPrimary: z.boolean().optional().default(false),
-});
+}).strict();
 
 export const addVideoSchema = z.object({
   url: z.string().url('Valid video URL is required'),
   thumbnail: z.string().url().optional(),
   title: z.string().max(200).optional(),
   duration: z.number().int().positive().optional(),
-});
+}).strict();
 
 export const createOfferSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
@@ -284,7 +284,7 @@ export const createOfferSchema = z.object({
   discount: z.string().max(100).optional(),
   validFrom: z.string().datetime().optional(),
   validUntil: z.string().datetime().optional(),
-});
+}).strict();
 
 export const updateOfferSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -293,7 +293,7 @@ export const updateOfferSchema = z.object({
   validFrom: z.string().datetime().optional(),
   validUntil: z.string().datetime().optional(),
   isActive: z.boolean().optional(),
-});
+}).strict();
 
 export const createEventSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
@@ -301,7 +301,7 @@ export const createEventSchema = z.object({
   imageUrl: z.string().url().optional(),
   startDate: z.string().datetime('Valid start date is required'),
   endDate: z.string().datetime().optional(),
-});
+}).strict();
 
 export const updateEventSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -309,15 +309,15 @@ export const updateEventSchema = z.object({
   imageUrl: z.string().url().optional(),
   startDate: z.string().datetime().optional(),
   endDate: z.string().datetime().optional(),
-});
+}).strict();
 
 export const reviewSchema = z.object({
   rating: z.coerce.number().int().min(1).max(5),
   content: z.string().trim().min(1, 'Review text is required').max(5000),
   photos: z.array(z.string().url()).optional().default([]),
-});
+}).strict();
 
-export const checkinSchema = z.object({});
+export const checkinSchema = z.object({}).strict();
 
 export type CreatePlaceInput = z.infer<typeof createPlaceSchema>;
 export type UpdatePlaceInput = z.infer<typeof updatePlaceSchema>;

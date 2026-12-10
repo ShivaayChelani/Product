@@ -1668,14 +1668,14 @@ export default function VendorDashboardScreen({
               onPress={() => navigation.navigate('VendorTabs', { screen: 'Promotions' })}
               activeOpacity={0.85}
             >
-              <View style={[s.statCardIconCircle, { backgroundColor: '#FCEAF1' }]}>
-                <Ionicons name="film-outline" size={18} color="#E07A9A" />
+              <View style={[s.statCardIconCircle, { backgroundColor: '#F8F0E1' }]}>
+                <Ionicons name="film-outline" size={18} color="#B7791F" />
               </View>
               <Text style={s.statCardLabel} numberOfLines={1}>Promotion Moments</Text>
               <Text style={s.statCardValue} numberOfLines={1} adjustsFontSizeToFit>
                 {dashStats?.reelCount ?? 0}
               </Text>
-              <Text style={[s.statCardLinkText, { color: '#E07A9A' }]} numberOfLines={1}>View all Moments &gt;</Text>
+              <Text style={[s.statCardLinkText, { color: '#6B5B4E' }]} numberOfLines={1}>View all Moments &gt;</Text>
             </TouchableOpacity>
           </View>
 
@@ -1787,7 +1787,7 @@ export default function VendorDashboardScreen({
                       ? { bg: 'rgba(0,0,0,0.12)', color: '#111111', name: 'gift-outline' as const }
                       : item.kind === 'offer'
                         ? { bg: 'rgba(0, 0, 0,0.12)', color: '#6B6B6B', name: 'pricetag-outline' as const }
-                        : { bg: 'rgba(224,122,154,0.12)', color: '#E07A9A', name: 'film-outline' as const };
+                        : { bg: '#F8F0E1', color: '#B7791F', name: 'film-outline' as const };
                   const badge =
                     item.badge === 'Paused' || item.badge === 'Cancelled'
                       ? { bg: '#F8F0E1', color: '#000000' }

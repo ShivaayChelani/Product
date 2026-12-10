@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, Alert, StatusBar, Switch,
-  KeyboardAvoidingView, Platform, Image, ActivityIndicator,
+  KeyboardAvoidingView, Platform, Image, ActivityIndicator, Modal,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomSafePadding } from '../design/responsive';
@@ -52,10 +52,20 @@ function daysBetween(start?: string, end?: string): number {
   return Math.max(1, Math.round((b - a) / (1000 * 60 * 60 * 24)) + 1);
 }
 
-function dateFromOffset(days: number): string {
-  const d = new Date();
+function formatLocalDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function dateFromOffset(days: number, baseDateStr?: string): string {
+  const base = baseDateStr && /^\d{4}-\d{2}-\d{2}$/.test(baseDateStr.trim())
+    ? new Date(`${baseDateStr.trim()}T00:00:00`)
+    : new Date();
+  const d = Number.isNaN(base.getTime()) ? new Date() : new Date(base.getTime());
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return formatLocalDate(d);
 }
 
 const DATE_PRESETS = [
@@ -64,6 +74,107 @@ const DATE_PRESETS = [
   { label: '+30d', offset: 30 },
   { label: '+60d', offset: 60 },
 ] as const;
+
+const END_DATE_PRESETS = [
+  { label: '+7d', offset: 7 },
+  { label: '+15d', offset: 15 },
+  { label: '+30d', offset: 30 },
+  { label: '+60d', offset: 60 },
+] as const;
+
+function OfferDatePickerModal({
+  visible,
+  title,
+  initialDateStr,
+  onClose,
+  onSelect,
+}: {
+  visible: boolean;
+  title: string;
+  initialDateStr?: string;
+  onClose: () => void;
+  onSelect: (dateStr: string) => void;
+}) {
+  const parsed = initialDateStr && /^\d{4}-\d{2}-\d{2}$/.test(initialDateStr.trim())
+    ? new Date(`${initialDateStr.trim()}T00:00:00`)
+    : new Date();
+  const [viewMonth, setViewMonth] = useState(
+    Number.isNaN(parsed.getTime()) ? new Date() : parsed,
+  );
+
+  useEffect(() => {
+    if (!visible) return;
+    const next = initialDateStr && /^\d{4}-\d{2}-\d{2}$/.test(initialDateStr.trim())
+      ? new Date(`${initialDateStr.trim()}T00:00:00`)
+      : new Date();
+    setViewMonth(Number.isNaN(next.getTime()) ? new Date() : next);
+  }, [visible, initialDateStr]);
+
+  const year = viewMonth.getFullYear();
+  const month = viewMonth.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDay = new Date(year, month, 1).getDay();
+  const grid: Array<number | null> = [];
+  for (let i = 0; i < firstDay; i++) grid.push(null);
+  for (let d = 1; d <= daysInMonth; d++) grid.push(d);
+
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.pickerOverlay}>
+        <View style={styles.pickerCard}>
+          <Text style={styles.pickerHeading}>{title}</Text>
+          <View style={styles.pickerNav}>
+            <TouchableOpacity
+              onPress={() => setViewMonth(new Date(year, month - 1, 1))}
+              style={styles.pickerNavBtn}
+            >
+              <Ionicons name="chevron-back" size={20} color={C.deep} />
+            </TouchableOpacity>
+            <Text style={styles.pickerMonthText}>{months[month]} {year}</Text>
+            <TouchableOpacity
+              onPress={() => setViewMonth(new Date(year, month + 1, 1))}
+              style={styles.pickerNavBtn}
+            >
+              <Ionicons name="chevron-forward" size={20} color={C.deep} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.pickerGrid}>
+            {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((w) => (
+              <Text key={w} style={styles.pickerWeekday}>{w}</Text>
+            ))}
+            {grid.map((day, idx) => {
+              const dateStr = day ? formatLocalDate(new Date(year, month, day)) : '';
+              const selected = !!day && dateStr === initialDateStr;
+              return (
+                <TouchableOpacity
+                  key={idx}
+                  style={styles.pickerCell}
+                  disabled={!day}
+                  onPress={() => {
+                    if (day) onSelect(dateStr);
+                  }}
+                >
+                  {day ? (
+                    <View style={[styles.pickerDayCircle, selected && styles.pickerDayCircleActive]}>
+                      <Text style={[styles.pickerDayText, selected && styles.pickerDayTextActive]}>
+                        {day}
+                      </Text>
+                    </View>
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <TouchableOpacity onPress={onClose} style={styles.pickerCancelBtn}>
+            <Text style={styles.pickerCancelText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
 
 const START_TIME_PRESETS = ['07:00 AM', '09:00 AM', '11:00 AM'] as const;
 const END_TIME_PRESETS = ['10:00 PM', '11:00 PM', '12:00 AM'] as const;
@@ -104,13 +215,15 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
   const [minBill, setMinBill] = useState(existing?.minBillAmount != null ? String(existing.minBillAmount) : '');
   const [dailyLimit, setDailyLimit] = useState(existing?.dailyLimit != null ? String(existing.dailyLimit) : '');
   const [couponCode, setCouponCode] = useState(existing?.couponCode || '');
-  const [validTill, setValidTill] = useState(
-    existing?.validTill ? String(existing.validTill).slice(0, 10) : '',
-  );
-  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
   const [startDate, setStartDate] = useState(
-    existing?.startDate ? String(existing.startDate).slice(0, 10) : new Date().toISOString().slice(0, 10),
+    existing?.startDate ? String(existing.startDate).slice(0, 10) : dateFromOffset(0),
   );
+  const [validTill, setValidTill] = useState(
+    existing?.validTill ? String(existing.validTill).slice(0, 10) : dateFromOffset(30),
+  );
+  const [datePickerTarget, setDatePickerTarget] = useState<'start' | 'end' | null>(null);
+  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
+  const scrollRef = useRef<ScrollView>(null);
   const [useTimeSlot, setUseTimeSlot] = useState(false);
   const [startTime, setStartTime] = useState('07:00 AM');
   const [endTime, setEndTime] = useState('11:00 PM');
@@ -225,16 +338,33 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
     return true;
   };
 
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [step]);
+
   const validateStep2 = () => {
-    if (!startDate.trim()) { Alert.alert('Validation', 'Start date is required.'); return false; }
-    if (!validTill.trim()) { Alert.alert('Validation', 'End date is required.'); return false; }
+    if (!startDate.trim()) {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      Alert.alert('Validation', 'Start date is required.');
+      return false;
+    }
+    if (!validTill.trim()) {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      Alert.alert('Validation', 'End date is required.');
+      return false;
+    }
     const s = new Date(startDate.trim());
     const e = new Date(validTill.trim());
     if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
       Alert.alert('Validation', 'Please enter valid dates (YYYY-MM-DD).');
       return false;
     }
-    if (e < s) { Alert.alert('Validation', 'End date must be after start date.'); return false; }
+    if (e < s) {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      Alert.alert('Validation', 'End date must be after start date.');
+      return false;
+    }
     return true;
   };
 
@@ -475,6 +605,7 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
         </View>
 
         <ScrollView
+          ref={scrollRef}
           style={styles.flex}
           contentContainerStyle={{
             paddingHorizontal: VendorUI.space.screen,
@@ -654,17 +785,27 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
 
           {step === 2 ? (
             <>
-              <Text style={styles.sectionLabel}>Validity Period</Text>
+              <Text style={styles.sectionLabel}>Validity Period *</Text>
               <View style={styles.dateRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldMini}>Start Date</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor={C.mutedLight}
-                    value={startDate}
-                    onChangeText={setStartDate}
-                  />
+                  <Text style={styles.fieldMini}>Start Date *</Text>
+                  <View style={styles.dateInputWrap}>
+                    <TextInput
+                      style={styles.dateInputField}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor={C.mutedLight}
+                      value={startDate}
+                      onChangeText={setStartDate}
+                    />
+                    <TouchableOpacity
+                      onPress={() => setDatePickerTarget('start')}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Pick start date"
+                    >
+                      <Ionicons name="calendar-outline" size={18} color={C.gold} />
+                    </TouchableOpacity>
+                  </View>
                   <View style={styles.presetRow}>
                     {DATE_PRESETS.map((p) => (
                       <TouchableOpacity
@@ -680,26 +821,40 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
                   </View>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldMini}>End Date</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor={C.mutedLight}
-                    value={validTill}
-                    onChangeText={setValidTill}
-                  />
+                  <Text style={styles.fieldMini}>End Date *</Text>
+                  <View style={styles.dateInputWrap}>
+                    <TextInput
+                      style={styles.dateInputField}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor={C.mutedLight}
+                      value={validTill}
+                      onChangeText={setValidTill}
+                    />
+                    <TouchableOpacity
+                      onPress={() => setDatePickerTarget('end')}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Pick end date"
+                    >
+                      <Ionicons name="calendar-outline" size={18} color={C.gold} />
+                    </TouchableOpacity>
+                  </View>
                   <View style={styles.presetRow}>
-                    {DATE_PRESETS.map((p) => (
-                      <TouchableOpacity
-                        key={`end-${p.label}`}
-                        style={[styles.presetChip, validTill === dateFromOffset(p.offset) && styles.presetChipActive]}
-                        onPress={() => setValidTill(dateFromOffset(p.offset))}
-                      >
-                        <Text style={[styles.presetChipText, validTill === dateFromOffset(p.offset) && styles.presetChipTextActive]}>
-                          {p.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                    {END_DATE_PRESETS.map((p) => {
+                      const presetVal = dateFromOffset(p.offset, startDate);
+                      const isSel = validTill === presetVal;
+                      return (
+                        <TouchableOpacity
+                          key={`end-${p.label}`}
+                          style={[styles.presetChip, isSel && styles.presetChipActive]}
+                          onPress={() => setValidTill(presetVal)}
+                        >
+                          <Text style={[styles.presetChipText, isSel && styles.presetChipTextActive]}>
+                            {p.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 </View>
               </View>
@@ -913,6 +1068,24 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
           )}
         </View>
       </KeyboardAvoidingView>
+
+      <OfferDatePickerModal
+        visible={datePickerTarget !== null}
+        title={datePickerTarget === 'start' ? 'Select Start Date' : 'Select End Date'}
+        initialDateStr={datePickerTarget === 'start' ? startDate : validTill}
+        onClose={() => setDatePickerTarget(null)}
+        onSelect={(picked) => {
+          if (datePickerTarget === 'start') {
+            setStartDate(picked);
+            if (!validTill || validTill < picked) {
+              setValidTill(dateFromOffset(30, picked));
+            }
+          } else if (datePickerTarget === 'end') {
+            setValidTill(picked);
+          }
+          setDatePickerTarget(null);
+        }}
+      />
     </View>
   );
 }
@@ -1090,6 +1263,110 @@ const styles = StyleSheet.create({
   rupee: { fontSize: 16, fontWeight: '800', color: C.bronze },
 
   dateRow: { flexDirection: 'row', gap: 10 },
+  dateInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: C.white,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 12,
+    minHeight: 48,
+    marginBottom: 10,
+    gap: 6,
+  },
+  dateInputField: {
+    flex: 1,
+    color: C.text,
+    fontSize: 13,
+    paddingVertical: 11,
+  },
+  pickerOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.48)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  pickerCard: {
+    backgroundColor: C.white,
+    borderRadius: 20,
+    padding: 18,
+    width: '100%',
+    maxWidth: 340,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  pickerHeading: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: C.text,
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  pickerNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  pickerNavBtn: {
+    padding: 6,
+    borderRadius: 10,
+    backgroundColor: C.peach,
+  },
+  pickerMonthText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: C.text,
+  },
+  pickerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  pickerWeekday: {
+    width: '14.28%',
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+    color: C.muted,
+    marginBottom: 8,
+  },
+  pickerCell: {
+    width: '14.28%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickerDayCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.peach,
+  },
+  pickerDayCircleActive: {
+    backgroundColor: C.deep,
+  },
+  pickerDayText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: C.text,
+  },
+  pickerDayTextActive: {
+    color: '#fff',
+  },
+  pickerCancelBtn: {
+    marginTop: 14,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  pickerCancelText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: C.gold,
+  },
   infoBanner: {
     flexDirection: 'row',
     alignItems: 'center',

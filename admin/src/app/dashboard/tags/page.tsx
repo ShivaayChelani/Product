@@ -7,6 +7,7 @@ import { useNotification } from "@/components/Notification";
 import DataTable from "@/components/DataTable";
 import type { Column } from "@/components/DataTable";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import PromptDialog from "@/components/PromptDialog";
 import PageHeader from "@/components/ui/PageHeader";
 
 export default function TagsPage() {
@@ -20,6 +21,7 @@ export default function TagsPage() {
   const [hasNext, setHasNext] = useState(false);
   const [hasPrev, setHasPrev] = useState(false);
   const [confirm, setConfirm] = useState<{ open: boolean; action?: () => void; title: string; message: string }>({ open: false, title: "", message: "" });
+  const [renameTarget, setRenameTarget] = useState<Tag | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -41,11 +43,24 @@ export default function TagsPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleRename = (item: Tag) => {
-    const name = window.prompt("New tag name:", item.name);
-    if (!name?.trim() || name === item.name) return;
-    updateTag(item.id, { name: name.trim() })
-      .then(() => { notify("success", "Tag renamed"); fetchData(); })
-      .catch(() => notify("error", "Failed to rename tag"));
+    setRenameTarget(item);
+  };
+
+  const confirmRename = async (name: string) => {
+    if (!renameTarget) return;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === renameTarget.name) {
+      setRenameTarget(null);
+      return;
+    }
+    try {
+      await updateTag(renameTarget.id, { name: trimmed });
+      notify("success", "Tag renamed");
+      setRenameTarget(null);
+      fetchData();
+    } catch {
+      notify("error", "Failed to rename tag");
+    }
   };
 
   const handleDelete = (item: Tag) => {
@@ -89,6 +104,15 @@ export default function TagsPage() {
       </div>
       <DataTable columns={columns} data={items as (Tag & Record<string, unknown>)[]} loading={loading} page={page} totalPages={totalPages} totalRecords={totalRecords} hasNext={hasNext} hasPrev={hasPrev} onPageChange={setPage} emptyMessage="No tags found" exportFilename="tags" pageSize={20} />
       <ConfirmDialog open={confirm.open} title={confirm.title} message={confirm.message} onConfirm={() => { confirm.action?.(); setConfirm((p) => ({ ...p, open: false })); }} onCancel={() => setConfirm((p) => ({ ...p, open: false }))} />
+      <PromptDialog
+        open={!!renameTarget}
+        title="Rename Tag"
+        label="Tag name"
+        initialValue={renameTarget?.name || ""}
+        confirmLabel="Save"
+        onConfirm={confirmRename}
+        onCancel={() => setRenameTarget(null)}
+      />
     </div>
   );
 }

@@ -408,10 +408,10 @@ export default function ViewCreatorProfileScreen({ username, onBack }: Props) {
 
         <View style={styles.statsRow}>
           {stats.map(s => (
-            <TouchableOpacity key={s.key} style={styles.statCell} accessibilityLabel={`${s.label} ${s.value}`}>
+            <View key={s.key} style={styles.statCell} accessibilityLabel={`${s.label} ${s.value}`}>
               <Text style={styles.statValue}>{formatSocialCount(s.value)}</Text>
               <Text style={styles.statLabel}>{s.label}</Text>
-            </TouchableOpacity>
+            </View>
           ))}
         </View>
 

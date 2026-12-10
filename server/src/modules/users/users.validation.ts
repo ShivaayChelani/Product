@@ -35,7 +35,7 @@ export const updateRoleSchema = z.object({
   }),
   // Set when the admin has already been warned that this grant will retire the user's other professional role.
   confirmSwitch: z.boolean().optional(),
-});
+}).strict();
 
 export type ListUsersInput = z.infer<typeof listUsersSchema>;
 export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;

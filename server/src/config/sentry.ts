@@ -27,7 +27,7 @@ export function initSentry() {
 
   Sentry.init({
     dsn: env.sentryDsn,
-    environment: env.nodeEnv,
+    environment: env.isProduction ? 'production' : (env.nodeEnv || 'development'),
     tracesSampleRate: env.isProduction ? 0.1 : 0,
     profilesSampleRate: env.isProduction ? 0.1 : 0,
     enabled: Boolean(env.sentryDsn),

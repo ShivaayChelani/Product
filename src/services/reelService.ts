@@ -5,6 +5,7 @@ import { socialApi, uploadApi } from './api';
 import { API_CONFIG } from '../config/api';
 import { CREATOR_DAILY_REEL_POINTS } from '../utils/reelRewardPoints';
 import { deriveReelPosterFromVideo, isStaticImageUrl, withCloudinaryThumbTransform } from './reels/reelMediaKind';
+import { inferFeedHasMore, pageFromFeedOffset, REEL_FEED_PAGE_SIZE } from '../components/reels/reelFeedPagination';
 
 const apiOrigin = API_CONFIG.baseUrl.replace(/\/api\/v1\/?$/, '');
 
@@ -236,14 +237,14 @@ export async function createReel(data: ReelUploadData, onProgress?: (p: number) 
 
 export async function getReelsFeed(
   lastDoc?: any,
-  pageSize: number = 5,
+  pageSize: number = REEL_FEED_PAGE_SIZE,
   category?: string,
   coords?: { latitude: number; longitude: number },
   tag?: string
 ): Promise<PaginatedResult<Reel>> {
   if (DEV_FLAGS.USE_SERVER_API) {
     try {
-      const page = typeof lastDoc === 'number' ? Math.floor(lastDoc / pageSize) + 1 : 1;
+      const page = pageFromFeedOffset(lastDoc, pageSize);
       const res = await socialApi.getReelsFeed({
         page,
         limit: pageSize,
@@ -259,7 +260,7 @@ export async function getReelsFeed(
       return {
         items,
         lastDoc: page * pageSize,
-        hasMore: items.length === pageSize,
+        hasMore: inferFeedHasMore(items.length, pageSize),
       };
     } catch {
       // API unavailable — fall through to local sample reels silently

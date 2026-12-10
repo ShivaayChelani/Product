@@ -2,9 +2,7 @@ import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import {
   View,
   StyleSheet,
-  ActivityIndicator,
   Text,
-  Image,
   LayoutChangeEvent,
   NativeSyntheticEvent,
   NativeScrollEvent,
@@ -16,12 +14,11 @@ import { ReelCard } from './ReelCard';
 import { ReelErrorView } from './ReelErrorView';
 import { ReelSkeleton } from './ReelSkeleton';
 import { ReelLayoutMode, ReelActionRailPosition } from './reelLayout';
-import { sizedImageSource } from '../../utils/imageUrl';
 import {
-  isReelNearActive,
   selectSettledReelIndex,
   shouldMountReelVideo,
 } from './reelFeedPlayback';
+import { getBaseReelId } from './reelFeedPagination';
 
 interface ReelFeedProps {
   reels: Reel[];
@@ -77,7 +74,7 @@ export const ReelFeed: React.FC<ReelFeedProps> = React.memo(({
   onReelViewed,
   initialScrollIndex = 0,
 }) => {
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [viewportHeight, setViewportHeight] = useState(windowHeight);
   const [activeIndex, setActiveIndex] = useState(initialScrollIndex);
 
@@ -127,21 +124,6 @@ export const ReelFeed: React.FC<ReelFeedProps> = React.memo(({
   }, []);
 
   const renderItem = useCallback(({ item, index }: { item: Reel; index: number }) => {
-    const isNearbyWindow = isReelNearActive(index, activeIndex);
-    if (!isNearbyWindow) {
-      return (
-        <View style={{ height: viewportHeight, width: '100%', backgroundColor: '#000', overflow: 'hidden' }}>
-          {item.thumbnail ? (
-            <Image
-              source={sizedImageSource(item.thumbnail, 720, Math.round(viewportHeight * 0.6))}
-              style={StyleSheet.absoluteFillObject}
-              resizeMode="contain"
-            />
-          ) : null}
-        </View>
-      );
-    }
-
     const creatorId = item.creator?.id;
     const isFollowingCreator = creatorId
       ? followingCreatorIds.includes(creatorId) || !!item.isFollowingCreator
@@ -155,7 +137,7 @@ export const ReelFeed: React.FC<ReelFeedProps> = React.memo(({
           layoutMode={layoutMode}
           actionRailPosition={actionRailPosition}
           isActive={shouldMountReelVideo(index, activeIndex, isTabFocused)}
-          isLiked={likedReelIds.includes(item.id) || !!item.isLiked}
+          isLiked={likedReelIds.includes(item.id) || likedReelIds.includes(getBaseReelId(item.id)) || !!item.isLiked}
           isFollowingCreator={isFollowingCreator}
           currentUserId={currentUserId}
           onLike={onLike}
@@ -174,23 +156,7 @@ export const ReelFeed: React.FC<ReelFeedProps> = React.memo(({
     onPressAuthor, onReport, onVendorDirections,
   ]);
 
-  const getItemType = useCallback((_: Reel, index: number) => (
-    isReelNearActive(index, activeIndex) ? 'card' : 'poster'
-  ), [activeIndex]);
-
   const keyExtractor = useCallback((item: Reel, index: number) => item.id || `reel-${index}`, []);
-
-  const renderFooter = useCallback(() => {
-    if (!hasMore && reels.length > 0) return null;
-    if (loading && reels.length > 0) {
-      return (
-        <View style={styles.footerLoader}>
-          <ActivityIndicator size="small" color="#fff" />
-        </View>
-      );
-    }
-    return null;
-  }, [loading, hasMore, reels.length]);
 
   if (error && reels.length === 0) {
     return <ReelErrorView message={error} onRetry={onRetry} />;
@@ -221,22 +187,25 @@ export const ReelFeed: React.FC<ReelFeedProps> = React.memo(({
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         extraData={listExtraData}
-        getItemType={getItemType}
+        getItemType={() => 'reel'}
         estimatedItemSize={viewportHeight}
+        estimatedListSize={{ height: viewportHeight, width: windowWidth }}
         overrideItemLayout={(layout) => {
           layout.size = viewportHeight;
         }}
         initialScrollIndex={initialScrollIndex > 0 ? initialScrollIndex : undefined}
         estimatedFirstItemOffset={initialScrollIndex > 0 ? viewportHeight * initialScrollIndex : undefined}
-        drawDistance={viewportHeight}
+        drawDistance={viewportHeight * 4}
         pagingEnabled
+        snapToInterval={viewportHeight}
+        snapToAlignment="start"
+        disableIntervalMomentum
         showsVerticalScrollIndicator={false}
         decelerationRate="fast"
         onMomentumScrollEnd={onMomentumScrollEnd}
         onScrollEndDrag={onScrollEndDrag}
-        onEndReached={hasMore && !loading ? onLoadMore : undefined}
-        onEndReachedThreshold={0.5}
-        ListFooterComponent={renderFooter}
+        onEndReached={hasMore ? onLoadMore : undefined}
+        onEndReachedThreshold={2}
         refreshing={refreshing}
         onRefresh={onRefresh}
       />
@@ -251,12 +220,6 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
-  },
-  footerLoader: {
-    height: 100,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#000',
   },
   emptyContainer: {
     flex: 1,

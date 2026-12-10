@@ -139,25 +139,19 @@ export function offsetViewport(bounds: ViewportBounds, direction: 'n' | 's' | 'e
 }
 
 export function prefetchAdjacentViewports(
-  bounds: ViewportBounds,
-  zoom: number,
-  category: string | undefined,
-  fetcher: (b: ViewportBounds) => Promise<MapFeedResponse>,
+  _bounds: ViewportBounds,
+  _zoom: number,
+  _category: string | undefined,
+  _fetcher: (b: ViewportBounds) => Promise<MapFeedResponse>,
 ): void {
-  (['n', 's', 'e', 'w'] as const).forEach((dir) => {
-    const adj = offsetViewport(bounds, dir);
-    const key = buildViewportKey(adj, zoom, category);
-    if (getMemoryCachedMapFeed(key) || prefetchInFlight.has(key)) return;
-    prefetchInFlight.add(key);
-    fetcher(adj)
-      .then((data) => setMemoryCachedMapFeed(key, data))
-      .catch(() => {})
-      .finally(() => prefetchInFlight.delete(key));
-  });
+  // Disabled 4-way aggressive prefetch flood that saturated rate limits and caused pan jank.
 }
 
 export function getMapLimitForZoom(zoom: number): number {
-  return 1000;
+  if (zoom <= 7) return 90;
+  if (zoom <= 10) return 150;
+  if (zoom <= 13) return 220;
+  return 300;
 }
 
 export function getZoomTier(zoom: number): 'cluster' | 'city' | 'place' | 'detail' {

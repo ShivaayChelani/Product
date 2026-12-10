@@ -68,12 +68,16 @@ export function toAppleApiBody(
 
 export function classifyAppleServerPayload(data: unknown): AppleServerOutcome {
   if (!data || typeof data !== 'object') return { type: 'incomplete' };
-  const record = data as Record<string, unknown>;
-  if (record.requiresEmailCompletion === true) return { type: 'email_completion' };
-  if (record.requiresEmailVerification === true && typeof record.email === 'string' && record.email) {
-    return { type: 'email_verification', email: record.email };
+  const raw = (data as any)?.data ?? data;
+  const record = (raw && typeof raw === 'object' ? raw : data) as Record<string, unknown>;
+  if (record.requiresEmailCompletion === true || (data as any)?.requiresEmailCompletion === true) return { type: 'email_completion' };
+  const email = (record.email || (data as any)?.email) as string | undefined;
+  if ((record.requiresEmailVerification === true || (data as any)?.requiresEmailVerification === true) && typeof email === 'string' && email) {
+    return { type: 'email_verification', email };
   }
-  if (record.requiresLegalAcceptance === true) return { type: 'legal' };
-  if (typeof record.accessToken === 'string' && record.accessToken.length > 0) return { type: 'session' };
+  if (record.requiresLegalAcceptance === true || (data as any)?.requiresLegalAcceptance === true) return { type: 'legal' };
+  const token = (record.accessToken || record.token || (data as any)?.accessToken || (data as any)?.token) as string | undefined;
+  if (typeof token === 'string' && token.length > 0) return { type: 'session' };
   return { type: 'incomplete' };
 }
+

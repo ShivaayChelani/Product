@@ -30,6 +30,7 @@ import { claimReward, getCampaigns } from '../services/api/campaigns';
 import type { Campaign } from '../services/api/campaigns';
 import { useHeaderSafePadding } from '../design/responsive';
 import { isRewardCampaignLive } from '../utils/rewardCampaignUtils';
+import { buildVisibleLeaderboard } from '../utils/leaderboardRows';
 
 const H_PAD = 16;
 
@@ -166,17 +167,10 @@ export default function LeaderboardScreen() {
     [campaigns],
   );
 
-  const visibleLeaderboard = useMemo(() => {
-    const sorted = [...leaderboard].sort((a, b) => a.rank - b.rank);
-
-    if (isGuest || !myRank || !myEntry) return sorted.slice(0, 10);
-
-    const start = Math.max(0, myRank - 4);
-    const end = Math.min(sorted.length, start + 7);
-    const slice = sorted.slice(start, end);
-    if (slice.some(item => item.userId === user?.uid)) return slice;
-    return [...slice, myEntry].sort((a, b) => a.rank - b.rank);
-  }, [leaderboard, isGuest, myEntry, myRank, user?.uid]);
+  const visibleLeaderboard = useMemo(
+    () => buildVisibleLeaderboard(leaderboard, user?.uid, isGuest, 10),
+    [leaderboard, isGuest, user?.uid],
+  );
 
   const handleHowItWorks = () => {
     setIsHowItWorksVisible(true);
@@ -475,8 +469,16 @@ export default function LeaderboardScreen() {
           </View>
 
           <View style={styles.tableBody}>
-            {visibleLeaderboard.length > 0 ? (
-              visibleLeaderboard.map(renderLeaderRow)
+            {visibleLeaderboard.topEntries.length > 0 ? (
+              <>
+                {visibleLeaderboard.topEntries.map(renderLeaderRow)}
+                {visibleLeaderboard.hasGap ? (
+                  <View style={styles.tableGapRow}>
+                    <Text style={styles.tableGapText}>• • •</Text>
+                  </View>
+                ) : null}
+                {visibleLeaderboard.nearbyEntries.map(renderLeaderRow)}
+              </>
             ) : (
               <View style={styles.emptyLeader}>
                 <Icon name="trophy-outline" size={36} color={C.textMuted} />
@@ -1137,6 +1139,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: C.textMuted,
     marginTop: 1,
+  },
+  tableGapRow: {
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  tableGapText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: C.textMuted,
+    letterSpacing: 3,
   },
 
   emptyLeader: {

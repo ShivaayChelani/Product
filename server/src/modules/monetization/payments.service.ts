@@ -622,6 +622,7 @@ export const paymentsService = {
     limit?: number;
     status?: PaymentStatus;
     excludeStatuses?: PaymentStatus[];
+    includeRawPayload?: boolean;
   }) {
     const page = filters.page ?? 1;
     const limit = Math.min(filters.limit ?? 20, 100);
@@ -632,7 +633,7 @@ export const paymentsService = {
       where.status = { notIn: filters.excludeStatuses };
     }
 
-    const [data, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       prisma.paymentTransaction.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -647,6 +648,10 @@ export const paymentsService = {
       prisma.paymentTransaction.count({ where }),
     ]);
 
+    const data = filters.includeRawPayload
+      ? rows
+      : rows.map(({ rawPayload: _rawPayload, providerSignature: _sig, ...safe }) => safe);
+
     return {
       data,
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
@@ -655,17 +660,33 @@ export const paymentsService = {
 
   async listInvoices(userId: string, page = 1, limit = 20) {
     const take = Math.min(limit, 100);
-    const [data, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       prisma.invoice.findMany({
         where: { userId },
         orderBy: { issuedAt: 'desc' },
         skip: (page - 1) * take,
         take,
-        include: { transaction: true },
+        include: {
+          transaction: {
+            select: {
+              id: true,
+              provider: true,
+              providerOrderId: true,
+              providerPaymentId: true,
+              amountPaise: true,
+              currency: true,
+              status: true,
+              description: true,
+              receiptNumber: true,
+              paidAt: true,
+              createdAt: true,
+            },
+          },
+        },
       }),
       prisma.invoice.count({ where: { userId } }),
     ]);
-    return { data, pagination: { page, limit: take, total, totalPages: Math.ceil(total / take) } };
+    return { data: rows, pagination: { page, limit: take, total, totalPages: Math.ceil(total / take) } };
   },
 
   async listRefunds(page = 1, limit = 20) {

@@ -1,3 +1,5 @@
+import { INDIA_BOUNDARY_RINGS } from '../../utils/indiaBoundary';
+
 /** Earth radius in meters — WGS84 mean. Display distances must use this module only. */
 export const EARTH_RADIUS_M = 6371e3;
 
@@ -52,6 +54,82 @@ export function parseLatLng(latRaw: unknown, lngRaw: unknown): LatLng | null {
   if (isNullIsland(latitude, longitude)) return null;
   if (looksLikeSwappedLatLng(latitude, longitude)) return null;
   return { latitude, longitude };
+}
+
+export const INDIA_MIN_LAT = 6.4;
+export const INDIA_MAX_LAT = 37.6;
+export const INDIA_MIN_LNG = 67.8;
+export const INDIA_MAX_LNG = 97.6;
+
+function pointInRing(lat: number, lng: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersects = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+function pointToSegmentDistSq(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return (px - ax) * (px - ax) + (py - ay) * (py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const cx = ax + t * dx;
+  const cy = ay + t * dy;
+  return (px - cx) * (px - cx) + (py - cy) * (py - cy);
+}
+
+/** Peninsular coast/island peninsulas (e.g. Rameswaram) sit up to ~25 km from simplified polygon edges; northern land borders stay tight. */
+const INDIA_LAND_BORDER_TOLERANCE_DEG_SQ = 0.15 * 0.15;
+const INDIA_COAST_TOLERANCE_DEG_SQ = 0.28 * 0.28;
+
+export function isInsideIndiaLatLng(latRaw: unknown, lngRaw: unknown): boolean {
+  const parsed = parseLatLng(latRaw, lngRaw);
+  if (!parsed) return false;
+  const { latitude: lat, longitude: lng } = parsed;
+  if (
+    lat < INDIA_MIN_LAT ||
+    lat > INDIA_MAX_LAT ||
+    lng < INDIA_MIN_LNG ||
+    lng > INDIA_MAX_LNG
+  ) {
+    return false;
+  }
+  for (const ring of INDIA_BOUNDARY_RINGS) {
+    if (pointInRing(lat, lng, ring)) return true;
+  }
+  const tolSq = lat < 23.0 ? INDIA_COAST_TOLERANCE_DEG_SQ : INDIA_LAND_BORDER_TOLERANCE_DEG_SQ;
+  for (const ring of INDIA_BOUNDARY_RINGS) {
+    for (let i = 1; i < ring.length; i++) {
+      if (
+        pointToSegmentDistSq(lng, lat, ring[i - 1][0], ring[i - 1][1], ring[i][0], ring[i][1]) <=
+        tolSq
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function clampToIndiaLatLng(lat: number, lng: number): LatLng {
+  return {
+    latitude: Math.min(INDIA_MAX_LAT, Math.max(INDIA_MIN_LAT, lat)),
+    longitude: Math.min(INDIA_MAX_LNG, Math.max(INDIA_MIN_LNG, lng)),
+  };
 }
 
 export function isValidLatLng(lat: unknown, lng: unknown): boolean {

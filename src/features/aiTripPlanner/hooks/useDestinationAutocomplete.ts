@@ -87,11 +87,14 @@ async function fetchCitiesFromPlaces(q: string, limit: number): Promise<Destinat
 }
 
 async function fetchCitiesFromNominatim(q: string, limit: number): Promise<DestinationSuggestion[]> {
+  const { fetchWithTimeout } = require('../../../utils/fetchWithTimeout') as typeof import('../../../utils/fetchWithTimeout');
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&countrycodes=in&limit=${limit}&featuretype=city`,
       { headers: { 'Accept-Language': 'en', 'User-Agent': 'PalSafar-Mobile/1.0' } },
+      5000,
     );
+    if (!res.ok) return [];
     const data = await res.json();
     if (!Array.isArray(data)) return [];
 

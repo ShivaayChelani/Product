@@ -170,7 +170,7 @@ export default function CreatorProfileTabScreen() {
 
         {/* STATS SECTION */}
         <View style={styles.statsRow}>
-          <TouchableOpacity style={styles.statCard} activeOpacity={0.9}>
+          <TouchableOpacity style={styles.statCard} onPress={() => navigation.navigate('CreatorAnalytics')} activeOpacity={0.8}>
             <View style={styles.statIconRow}>
               <Icon name="people" size={16} color={C.bronze} />
               <Text style={styles.statValue}>{compactNumber(followers)}</Text>

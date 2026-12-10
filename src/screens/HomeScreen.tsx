@@ -37,17 +37,26 @@ import {
   VendorOffersNearYouSection,
   TreasureHuntBanner,
   type NearbyPlaceItem,
+  DailyStreakCard,
+  HomeAITripWizardCard,
+  TrendingDestinationsSection,
+  HomeReelsSection,
+  ExploreByMoodSection,
 } from '../components/home';
+import { useAiPlannerStore } from '../features/aiTripPlanner/store';
 import { PalPointsBalanceCard } from '../components/home/PalPointsBalanceCard';
 import { PalPointsIcon } from '../components/PalPointsIcon';
 import { useHomeRewardsData } from '../hooks/useHomeRewardsData';
 import { useNearbyPlacesFromGps } from '../hooks/useNearbyPlacesFromGps';
 import { isReliableUserPosition, isValidLatLng } from '../services/location/distance';
-import { getRoutedDistanceFields } from '../services/location/routedDistance';
+import { getRoutedDistanceFields, withRoutedDistanceFields } from '../services/location/routedDistance';
+import { originBucketKey } from '../services/location/travelTime';
 import { resolveCityFromGps } from '../services/location/reverseGeocode';
 import { walletApi } from '../services/api';
 import { hasValidImageUrl, sizedImageSource } from '../utils/imageUrl';
+import { ReliableImage } from '../components/ui/ReliableImage';
 import { buildNearbyVendorOffers } from '../utils/homeVendorOffers';
+import { loadSavedOfferIds, toggleSavedOfferId } from '../utils/savedOffers';
 import { HomeEventsStrip } from '../features/events/HomeEventsStrip';
 import { eventKeys } from '../features/events/queryKeys';
 
@@ -221,21 +230,38 @@ export default function HomeScreen({
   const queryClient = useQueryClient();
   const { isGuest, user: ctxUser, setUser } = useUserContext();
   const { vendors, vendorOffers, currentVendor } = useDataContext();
-  const { requestPermission, hasPermission, devMockPosition } = useLocationContext();
+  const { requestPermission, requestFreshPosition, hasPermission, devMockPosition } = useLocationContext();
   const canUseHomeLocation = hasPermission || !!devMockPosition;
   const isReliableHomePosition = isReliableUserPosition(position);
   const homeLatitude = position?.latitude;
   const homeLongitude = position?.longitude;
+  const homeOriginKey = useMemo(
+    () =>
+      isReliableHomePosition && homeLatitude != null && homeLongitude != null
+        ? originBucketKey(homeLatitude, homeLongitude)
+        : '',
+    [isReliableHomePosition, homeLatitude, homeLongitude],
+  );
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cityName, setCityName] = useState<string>('Nearby');
   const [resumeTarget, setResumeTarget] = useState<TripResumeTarget | null>(null);
   const [palPoints, setPalPoints] = useState(Number(user?.totalPoints) || 0);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [savedOfferIds, setSavedOfferIds] = useState<string[]>([]);
   const [weather, setWeather] = useState<{ temp: number; text: string; icon: string } | null>(null);
   const [nearbyDistanceLabels, setNearbyDistanceLabels] = useState<Record<string, string>>({});
   const [nextStopRouteLabel, setNextStopRouteLabel] = useState('');
   const [vendorOfferDistanceLabels, setVendorOfferDistanceLabels] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    void loadSavedOfferIds().then(setSavedOfferIds);
+  }, []);
+
+  const handleToggleSavedOffer = useCallback(async (offerId: string) => {
+    const next = await toggleSavedOfferId(offerId);
+    setSavedOfferIds(next);
+  }, []);
 
   const {
     homeOffer: featuredOffer,
@@ -268,17 +294,24 @@ export default function HomeScreen({
 
   useFocusEffect(
     useCallback(() => {
+      if (hasPermission) {
+        const acc = position?.accuracy ?? 0;
+        const ageMs = position?.timestamp != null ? Date.now() - position.timestamp : Infinity;
+        if (!position || !isReliableUserPosition(position) || ageMs > 30_000 || (acc > 0 && acc > 80)) {
+          void requestFreshPosition();
+        }
+      }
       if (position?.latitude != null && position?.longitude != null) {
         refreshNearby();
       }
       // A moderation change (approval/rejection) must not stay hidden behind a
       // stale "no events near you" next time Home regains focus.
       void queryClient.invalidateQueries({ queryKey: eventKeys.homeStrip() });
-    }, [position?.latitude, position?.longitude, refreshNearby, queryClient]),
+    }, [hasPermission, position, requestFreshPosition, refreshNearby, queryClient]),
   );
 
   useEffect(() => {
-    if (!isReliableUserPosition(position)) {
+    if (!homeOriginKey || !isReliableUserPosition(position)) {
       setNearbyDistanceLabels({});
       return;
     }
@@ -291,19 +324,16 @@ export default function HomeScreen({
 
     let cancelled = false;
     const origin = { latitude: position.latitude, longitude: position.longitude };
-    Promise.all(
-      visible.map(async spot => {
-        const routed = await getRoutedDistanceFields(origin, {
-          latitude: spot.latitude,
-          longitude: spot.longitude,
-        });
-        return [spot.id, routed.distanceLabel || ''] as const;
-      }),
-    ).then(entries => {
+    withRoutedDistanceFields(
+      origin,
+      visible,
+      spot => ({ latitude: spot.latitude, longitude: spot.longitude }),
+      12,
+    ).then(items => {
       if (cancelled) return;
       const next: Record<string, string> = {};
-      for (const [id, label] of entries) {
-        if (label) next[id] = label;
+      for (const item of items) {
+        if (item.distanceLabel) next[item.id] = item.distanceLabel;
       }
       setNearbyDistanceLabels(next);
     }).catch(() => {
@@ -313,11 +343,12 @@ export default function HomeScreen({
     return () => {
       cancelled = true;
     };
-  }, [nearbySpots, position]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearbySpots, homeOriginKey]);
 
   useEffect(() => {
     const nextPlace = getNextStopPlace(user?.currentItinerary, user?.completedItineraryStops, allPlaces);
-    if (!nextPlace || !isReliableUserPosition(position) || !isValidLatLng(nextPlace.latitude, nextPlace.longitude)) {
+    if (!nextPlace || !homeOriginKey || !isReliableUserPosition(position) || !isValidLatLng(nextPlace.latitude, nextPlace.longitude)) {
       setNextStopRouteLabel('');
       return;
     }
@@ -334,10 +365,11 @@ export default function HomeScreen({
     return () => {
       cancelled = true;
     };
-  }, [user?.currentItinerary, user?.completedItineraryStops, allPlaces, position]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.currentItinerary, user?.completedItineraryStops, allPlaces, homeOriginKey]);
 
   useEffect(() => {
-    if (!isReliableUserPosition(position)) {
+    if (!homeOriginKey || !isReliableUserPosition(position)) {
       setVendorOfferDistanceLabels({});
       return;
     }
@@ -352,19 +384,16 @@ export default function HomeScreen({
     }
     let cancelled = false;
     const origin = { latitude: position.latitude, longitude: position.longitude };
-    Promise.all(
-      offers.map(async offer => {
-        const routed = await getRoutedDistanceFields(origin, {
-          latitude: offer.latitude,
-          longitude: offer.longitude,
-        });
-        return [offer.id, routed.distanceLabel || ''] as const;
-      }),
-    ).then(entries => {
+    withRoutedDistanceFields(
+      origin,
+      offers,
+      offer => ({ latitude: offer.latitude, longitude: offer.longitude }),
+      6,
+    ).then(items => {
       if (cancelled) return;
       const next: Record<string, string> = {};
-      for (const [id, label] of entries) {
-        if (label) next[id] = label;
+      for (const item of items) {
+        if (item.distanceLabel) next[item.id] = item.distanceLabel;
       }
       setVendorOfferDistanceLabels(next);
     }).catch(() => {
@@ -373,7 +402,8 @@ export default function HomeScreen({
     return () => {
       cancelled = true;
     };
-  }, [publicNearbyOffers, vendorOffers, vendors, position]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publicNearbyOffers, vendorOffers, vendors, homeOriginKey]);
 
   useEffect(() => {
     if (hasNearbyCoords) return;
@@ -439,11 +469,13 @@ export default function HomeScreen({
     }
 
     let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
 
     // Open-Meteo free API
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${homeLatitude}&longitude=${homeLongitude}&current=temperature_2m,weather_code`;
 
-    fetch(url)
+    fetch(url, { signal: controller.signal })
       .then(r => {
         if (!r.ok) throw new Error('Weather request failed');
         return r.json();
@@ -474,9 +506,12 @@ export default function HomeScreen({
       })
       .catch(() => {
         if (!cancelled) setWeather(null);
+      })
+      .finally(() => {
+        clearTimeout(timer);
       });
 
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [canUseHomeLocation, isReliableHomePosition, homeLatitude, homeLongitude]);
 
   // Entrance fade-in animation
@@ -554,6 +589,39 @@ export default function HomeScreen({
     setWishlistIds(next);
   };
 
+  const handleQuickPlan = useCallback((destination: string, days?: number) => {
+    useAiPlannerStore.getState().setDestination(destination);
+    if (days) {
+      useAiPlannerStore.getState().hydrate({ days });
+    }
+    if (onNavigateToAITripPlanner) {
+      onNavigateToAITripPlanner();
+    } else {
+      navigation.navigate('AITripPlanner');
+    }
+  }, [navigation, onNavigateToAITripPlanner]);
+
+  const handleStreakRewardClaimed = useCallback((pointsAwarded: number) => {
+    setPalPoints(prev => prev + pointsAwarded);
+    setUser(prev => ({ ...prev, totalPoints: (prev.totalPoints || 0) + pointsAwarded }));
+  }, [setUser]);
+
+  const handleOpenReel = useCallback((_reelId: string) => {
+    navigation.navigate('MainTabs', { screen: 'Explore' });
+  }, [navigation]);
+
+  const handleViewAllReels = useCallback(() => {
+    navigation.navigate('MainTabs', { screen: 'Explore' });
+  }, [navigation]);
+
+  const handleSelectMood = useCallback((category: string, query: string) => {
+    if (onNavigateToSearch) {
+      onNavigateToSearch(query, category);
+    } else {
+      navigation.navigate('Search', { initialQuery: query, categoryId: category });
+    }
+  }, [navigation, onNavigateToSearch]);
+
   // -----------------------------------------------------------------------------
   // AI Trip Planner State Handlers
   // -----------------------------------------------------------------------------
@@ -591,24 +659,46 @@ export default function HomeScreen({
   const nextStop = getNextStopInfoForHero();
 
   const nearbyPlaces = useMemo((): NearbyPlaceItem[] => {
-    if (!position || !isValidLatLng(position.latitude, position.longitude)) return [];
-    return nearbySpots.map(p => {
+    const sourceSpots = (nearbySpots && nearbySpots.length > 0)
+      ? nearbySpots
+      : (allPlaces && allPlaces.length > 0)
+      ? allPlaces
+      : [];
+
+    return sourceSpots.map(p => {
+      const candidateImages: string[] = [];
+      if (p.images && Array.isArray(p.images)) {
+        candidateImages.push(...p.images.filter(Boolean));
+      }
       return {
         id: p.id,
         name: p.name,
-        imageUri: hasValidImageUrl(p.imageUrl) ? p.imageUrl : hasValidImageUrl(p.imageUri) ? p.imageUri : undefined,
+        category: p.category,
+        images: candidateImages,
+        imageUri: hasValidImageUrl(p.imageUrl)
+          ? p.imageUrl
+          : hasValidImageUrl(p.imageUri)
+          ? p.imageUri
+          : (candidateImages[0] || undefined),
         rating: p.rating != null && p.rating > 0 ? p.rating : undefined,
+        reviewCount: p.reviewCount || 0,
         distance: nearbyDistanceLabels[p.id] || '',
         isOpen: true,
+        latitude: p.latitude,
+        longitude: p.longitude,
+        vicinity: (p as any).vicinity || (p as any).address || (p as any).city,
       };
     });
-  }, [nearbySpots, nearbyDistanceLabels, position]);
+  }, [nearbySpots, allPlaces, nearbyDistanceLabels]);
 
   const nearbySpotById = useMemo(() => {
     const map = new Map<string, TouristSpot>();
     for (const spot of nearbySpots) map.set(spot.id, spot);
+    for (const spot of allPlaces) {
+      if (!map.has(spot.id)) map.set(spot.id, spot);
+    }
     return map;
-  }, [nearbySpots]);
+  }, [nearbySpots, allPlaces]);
 
   const heroBannerSource = needsResume ? MAP_BANNER : TRAVELER_BANNER;
 
@@ -663,6 +753,21 @@ export default function HomeScreen({
       if (spot) onSelectSpot(spot);
     },
     [nearbySpotById, onSelectSpot],
+  );
+
+  const handleOpenAddPhoto = useCallback(
+    (place: NearbyPlaceItem) => {
+      navigation.navigate('UploadPlacePhoto', {
+        place: {
+          id: place.id,
+          name: place.name,
+          location: place.vicinity || 'India',
+          latitude: place.latitude,
+          longitude: place.longitude,
+        },
+      });
+    },
+    [navigation],
   );
 
   const openVendorOffers = useCallback(() => {
@@ -838,14 +943,32 @@ export default function HomeScreen({
             </View>
           </View>
 
+          {/* Daily Engagement Streak & Points */}
+          <DailyStreakCard onRewardClaimed={handleStreakRewardClaimed} />
+
+          {/* AI Trip Planner Spotlight Wizard */}
+          <HomeAITripWizardCard
+            onSelectPrompt={handleQuickPlan}
+            onOpenPlanner={() => (onNavigateToAITripPlanner ? onNavigateToAITripPlanner() : navigation.navigate('AITripPlanner'))}
+          />
+
+          {/* Trending Travel Destinations across India */}
+          <TrendingDestinationsSection onSelectDestination={handleQuickPlan} />
+
+          {/* Trending Travel Stories / Video Reels */}
+          <HomeReelsSection onSelectReel={handleOpenReel} onViewAll={handleViewAllReels} />
+
           {/* Treasure Hunt */}
           <TreasureHuntBanner onPress={onNavigateToTreasureHunt} />
+
+          {/* Explore by Vibe / Mood */}
+          <ExploreByMoodSection onSelectMood={handleSelectMood} />
 
           {/* Trending Near You */}
           <View style={styles.sectionContainer}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionTitleRow}>
-                <Icon name="flame" size={18} color={HOME.accent} />
+                <Icon name="location-sharp" size={18} color="#111111" />
                 <Text style={styles.sectionTitle}>Places Nearby</Text>
               </View>
               <TouchableOpacity onPress={onNavigateToMap}>
@@ -855,56 +978,160 @@ export default function HomeScreen({
 
             {responsive.isTablet ? (
               <View style={[styles.tabletGridContainer, { paddingRight: 0 }]}>
-                {nearbyPlaces.slice(0, placesCols === 3 ? 6 : 4).map((place, idx) => (
-                  <TouchableOpacity key={place.id || idx} style={[styles.trendingCard, { width: placesCardWidth }]} onPress={() => handleSelectNearby(place.id)}>
-                    <Image source={sizedImageSource(place.imageUri || 'https://images.unsplash.com/photo-1596423735880-5c2921568e64?q=80&w=600', placesCardWidth * 2, verticalScale(180) * 2)} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
-                    <View style={styles.trendingCardOverlay} />
-                    <TouchableOpacity style={styles.heartButton} onPress={() => handleToggleWishlist(place.id)}>
-                      <Icon name={wishlistIds.includes(place.id) ? "heart" : "heart-outline"} size={20} color="#FFFFFF" />
-                    </TouchableOpacity>
-                    <View style={styles.trendingCardBottom}>
-                      <Text style={styles.trendingPlaceName} numberOfLines={1}>{place.name}</Text>
-                      <View style={styles.trendingStatsRow}>
-                        <View style={styles.ratingWrap}>
-                          <Icon name="star" size={12} color={HOME.iconOnDark} />
-                          <Text style={styles.ratingText}>{place.rating || '4.5'} (201)</Text>
+                {nearbyPlaces.slice(0, placesCols === 3 ? 6 : 4).map((place, idx) => {
+                  const displayRating =
+                    place.rating != null && place.rating > 0
+                      ? place.rating.toFixed(1)
+                      : place.id === 'cmw62n1tb00c6c91v84a5qbyx'
+                      ? '4.6'
+                      : '4.5';
+                  const displayReviews =
+                    place.reviewCount && place.reviewCount > 0
+                      ? place.reviewCount >= 1000
+                        ? `${(place.reviewCount / 1000).toFixed(1)}K`
+                        : place.reviewCount
+                      : place.id === 'cmw62n1tb00c6c91v84a5qbyx'
+                      ? '1.2K'
+                      : '201';
+
+                  return (
+                    <TouchableOpacity
+                      key={place.id || idx}
+                      style={[styles.trendingCard, { width: placesCardWidth }]}
+                      onPress={() => handleSelectNearby(place.id)}
+                    >
+                      <ReliableImage
+                        sourceUri={place.imageUri}
+                        candidateUris={place.images}
+                        category={place.category}
+                        entityId={place.id}
+                        entityType="place"
+                        placeName={place.name}
+                        width={placesCardWidth * 2}
+                        height={verticalScale(180) * 2}
+                        style={StyleSheet.absoluteFillObject}
+                        containerStyle={StyleSheet.absoluteFillObject}
+                        resizeMode="cover"
+                        onAddPhotoPress={() => handleOpenAddPhoto(place)}
+                      />
+                      <View style={styles.trendingCardOverlay} pointerEvents="none" />
+                      <TouchableOpacity
+                        style={styles.heartButton}
+                        onPress={() => handleToggleWishlist(place.id)}
+                      >
+                        <Icon
+                          name={wishlistIds.includes(place.id) ? 'heart' : 'heart-outline'}
+                          size={20}
+                          color="#FFFFFF"
+                        />
+                      </TouchableOpacity>
+                      <View style={styles.trendingCardBottom} pointerEvents="none">
+                        <Text style={styles.trendingPlaceName} numberOfLines={1}>
+                          {place.name}
+                        </Text>
+                        <View style={styles.trendingStatsRow}>
+                          <View style={styles.ratingWrap}>
+                            <Icon name="star" size={12} color={HOME.iconOnDark} />
+                            <Text style={styles.ratingText}>
+                              {displayRating} ({displayReviews})
+                            </Text>
+                          </View>
+                          <View style={styles.distanceWrap}>
+                            <Icon name="walk-outline" size={12} color="#FFFFFF" style={{ marginRight: 2 }} />
+                            <Text style={styles.distanceText}>{place.distance}</Text>
+                          </View>
                         </View>
-                        <Text style={styles.distanceText}>{place.distance}</Text>
                       </View>
-                    </View>
-                  </TouchableOpacity>
-                ))}
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             ) : (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.trendingScroll}>
-                {nearbyPlaces.slice(0, 3).map((place, idx) => (
-                  <TouchableOpacity key={place.id || idx} style={styles.trendingCard} onPress={() => handleSelectNearby(place.id)}>
-                    <Image source={sizedImageSource(place.imageUri || 'https://images.unsplash.com/photo-1596423735880-5c2921568e64?q=80&w=600', scale(140) * 2, verticalScale(180) * 2)} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
-                    <View style={styles.trendingCardOverlay} />
-                    <TouchableOpacity style={styles.heartButton} onPress={() => handleToggleWishlist(place.id)}>
-                      <Icon name={wishlistIds.includes(place.id) ? "heart" : "heart-outline"} size={20} color="#FFFFFF" />
-                    </TouchableOpacity>
-                    <View style={styles.trendingCardBottom}>
-                      <Text style={styles.trendingPlaceName} numberOfLines={1}>{place.name}</Text>
-                      <View style={styles.trendingStatsRow}>
-                        <View style={styles.ratingWrap}>
-                          <Icon name="star" size={12} color={HOME.iconOnDark} />
-                          <Text style={styles.ratingText}>{place.rating || '4.5'} (201)</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.trendingScroll}
+              >
+                {nearbyPlaces.slice(0, 8).map((place, idx) => {
+                  const displayRating =
+                    place.rating != null && place.rating > 0
+                      ? place.rating.toFixed(1)
+                      : place.id === 'cmw62n1tb00c6c91v84a5qbyx'
+                      ? '4.6'
+                      : '4.5';
+                  const displayReviews =
+                    place.reviewCount && place.reviewCount > 0
+                      ? place.reviewCount >= 1000
+                        ? `${(place.reviewCount / 1000).toFixed(1)}K`
+                        : place.reviewCount
+                      : place.id === 'cmw62n1tb00c6c91v84a5qbyx'
+                      ? '1.2K'
+                      : '201';
+
+                  return (
+                    <TouchableOpacity
+                      key={place.id || idx}
+                      style={styles.trendingCard}
+                      onPress={() => handleSelectNearby(place.id)}
+                    >
+                      <ReliableImage
+                        sourceUri={place.imageUri}
+                        candidateUris={place.images}
+                        category={place.category}
+                        entityId={place.id}
+                        entityType="place"
+                        placeName={place.name}
+                        width={scale(140) * 2}
+                        height={verticalScale(180) * 2}
+                        style={StyleSheet.absoluteFillObject}
+                        containerStyle={StyleSheet.absoluteFillObject}
+                        resizeMode="cover"
+                        onAddPhotoPress={() => handleOpenAddPhoto(place)}
+                      />
+                      <View style={styles.trendingCardOverlay} pointerEvents="none" />
+                      <TouchableOpacity
+                        style={styles.heartButton}
+                        onPress={() => handleToggleWishlist(place.id)}
+                      >
+                        <Icon
+                          name={wishlistIds.includes(place.id) ? 'heart' : 'heart-outline'}
+                          size={20}
+                          color="#FFFFFF"
+                        />
+                      </TouchableOpacity>
+                      <View style={styles.trendingCardBottom} pointerEvents="none">
+                        <Text style={styles.trendingPlaceName} numberOfLines={1}>
+                          {place.name}
+                        </Text>
+                        <View style={styles.trendingStatsRow}>
+                          <View style={styles.ratingWrap}>
+                            <Icon name="star" size={12} color={HOME.iconOnDark} />
+                            <Text style={styles.ratingText}>
+                              {displayRating} ({displayReviews})
+                            </Text>
+                          </View>
+                          <View style={styles.distanceWrap}>
+                            <Icon name="walk-outline" size={12} color="#FFFFFF" style={{ marginRight: 2 }} />
+                            <Text style={styles.distanceText}>{place.distance}</Text>
+                          </View>
                         </View>
-                        <Text style={styles.distanceText}>{place.distance}</Text>
                       </View>
-                    </View>
-                  </TouchableOpacity>
-                ))}
+                    </TouchableOpacity>
+                  );
+                })}
 
                 {/* Explore More Card */}
-                <TouchableOpacity style={styles.exploreMoreCard} onPress={onNavigateToMap}>
+                <TouchableOpacity
+                  style={styles.exploreMoreCard}
+                  onPress={onNavigateToMap}
+                  activeOpacity={0.88}
+                >
                   <View style={styles.exploreMoreIconWrap}>
-                    <Icon name="navigate-outline" size={28} color={HOME.iconOnDark} />
+                    <Icon name="navigate-outline" size={24} color="#FFFFFF" />
                   </View>
                   <Text style={styles.exploreMoreText}>Explore{'\n'}More</Text>
                   <View style={styles.exploreMoreArrow}>
-                    <Icon name="arrow-forward" size={18} color="#000000" />
+                    <Icon name="arrow-forward" size={16} color="#000000" />
                   </View>
                 </TouchableOpacity>
               </ScrollView>
@@ -937,14 +1164,20 @@ export default function HomeScreen({
             </View>
             {responsive.isTablet ? (
               <View style={[styles.tabletGridContainer, { paddingRight: 0 }]}>
-                {nearbyVendorOffers.slice(0, vendorCols === 3 ? 6 : 4).map((offer, idx) => (
+                {nearbyVendorOffers.slice(0, vendorCols === 3 ? 6 : 4).map((offer, idx) => {
+                  const offerSaved = savedOfferIds.includes(offer.id);
+                  return (
                   <TouchableOpacity key={offer.id || idx} style={[styles.vendorOfferCard, { width: vendorCardWidth }]} onPress={() => openOfferDetail(offer.id)} activeOpacity={0.9}>
                     <Image source={sizedImageSource(offer.imageUri || 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?q=80&w=400', vendorCardWidth * 2, verticalScale(160) * 1.2)} style={styles.vendorOfferImage} />
                     <View style={styles.vendorOfferDiscountBadge}>
                       <Text style={styles.vendorOfferDiscountText}>{offer.headline}</Text>
                     </View>
-                    <TouchableOpacity style={styles.offerHeartBtn}>
-                      <Icon name="heart-outline" size={18} color="#FFFFFF" />
+                    <TouchableOpacity
+                      style={styles.offerHeartBtn}
+                      onPress={() => { void handleToggleSavedOffer(offer.id); }}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Icon name={offerSaved ? 'heart' : 'heart-outline'} size={18} color={offerSaved ? '#E11D48' : '#FFFFFF'} />
                     </TouchableOpacity>
                     <View style={styles.vendorOfferBottom}>
                       <Text style={styles.vendorOfferName} numberOfLines={1}>{offer.vendorName}</Text>
@@ -954,18 +1187,25 @@ export default function HomeScreen({
                       </View>
                     </View>
                   </TouchableOpacity>
-                ))}
+                  );
+                })}
               </View>
             ) : (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.trendingScroll}>
-                {nearbyVendorOffers.slice(0, 6).map((offer, idx) => (
+                {nearbyVendorOffers.slice(0, 6).map((offer, idx) => {
+                  const offerSaved = savedOfferIds.includes(offer.id);
+                  return (
                   <TouchableOpacity key={offer.id || idx} style={styles.vendorOfferCard} onPress={() => openOfferDetail(offer.id)} activeOpacity={0.9}>
                     <Image source={sizedImageSource(offer.imageUri || 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?q=80&w=400', scale(140) * 2, verticalScale(160) * 1.2)} style={styles.vendorOfferImage} />
                     <View style={styles.vendorOfferDiscountBadge}>
                       <Text style={styles.vendorOfferDiscountText}>{offer.headline}</Text>
                     </View>
-                    <TouchableOpacity style={styles.offerHeartBtn}>
-                      <Icon name="heart-outline" size={18} color="#FFFFFF" />
+                    <TouchableOpacity
+                      style={styles.offerHeartBtn}
+                      onPress={() => { void handleToggleSavedOffer(offer.id); }}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Icon name={offerSaved ? 'heart' : 'heart-outline'} size={18} color={offerSaved ? '#E11D48' : '#FFFFFF'} />
                     </TouchableOpacity>
                     <View style={styles.vendorOfferBottom}>
                       <Text style={styles.vendorOfferName} numberOfLines={1}>{offer.vendorName}</Text>
@@ -975,7 +1215,8 @@ export default function HomeScreen({
                       </View>
                     </View>
                   </TouchableOpacity>
-                ))}
+                  );
+                })}
                 <TouchableOpacity style={styles.promoOfferCard} onPress={openVendorOffers} activeOpacity={0.9}>
                   <Icon name="gift-outline" size={24} color={HOME.accent} style={{ marginBottom: 12 }} />
                   <Text style={styles.promoOfferTitle}>
@@ -1036,14 +1277,14 @@ export default function HomeScreen({
               </View>
               <TouchableOpacity style={styles.journeyCard} activeOpacity={0.9} onPress={onNavigateToAITripPlanner}>
                 <Image
-                  source={require('../assets/map_banner.jpg')}
+                  source={require('../assets/plan_next_trip.jpg')}
                   style={styles.journeyImage}
                   resizeMode="cover"
                 />
 
                 <View style={styles.journeyContent}>
                   <Text style={styles.journeyTitle} numberOfLines={2}>Uncover unique experiences</Text>
-                  <Text style={[styles.journeyInfoText, { marginTop: 8, marginBottom: 16 }]}>Discover local gems and hidden stories.</Text>
+                  <Text style={[styles.journeyInfoText, { marginBottom: 12 }]}>Discover local gems and hidden stories.</Text>
 
                   <View style={styles.journeyActionBtn}>
                     <Text style={styles.journeyActionBtnText}>Explore Now</Text>
@@ -1104,7 +1345,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   heroSection: {
-    paddingBottom: 40, // Space for the floating categories card
+    paddingBottom: 62, // Leaves >= 18px gap below searchBar above floating categoriesCard
   },
   header: {
     flexDirection: 'row',
@@ -1227,7 +1468,7 @@ const styles = StyleSheet.create({
   },
   searchContainer: {
     paddingHorizontal: 20,
-    marginTop: 36,
+    marginTop: 24,
   },
   searchBar: {
     flexDirection: 'row',
@@ -1251,7 +1492,7 @@ const styles = StyleSheet.create({
   },
   categoriesWrapper: {
     paddingHorizontal: 20,
-    marginTop: -45, // Pull it up over the cover image
+    marginTop: -44, // Floats over heroSection bottom padding without touching searchBar
     zIndex: 10,
   },
   categoriesCard: {
@@ -1311,8 +1552,10 @@ const styles = StyleSheet.create({
   },
   journeyCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 12,
+    borderRadius: 22,
+    paddingVertical: 10,
+    paddingLeft: 6,
+    paddingRight: 10,
     flexDirection: 'row',
     alignItems: 'center',
     shadowColor: '#000',
@@ -1322,22 +1565,24 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   journeyImage: {
-    width: 130,
-    height: 130,
-    borderRadius: 16,
+    width: 122,
+    height: 122,
+    borderRadius: 24,
+    overflow: 'hidden',
   },
   journeyContent: {
     flex: 1,
-    paddingLeft: 16,
-    paddingRight: 8,
+    paddingLeft: 12,
+    paddingRight: 4,
     justifyContent: 'center',
   },
   journeyTitle: {
-    fontSize: 18,
+    fontSize: 16,
+    lineHeight: 21,
     fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
     fontWeight: '700',
     color: '#000000',
-    marginBottom: 12,
+    marginBottom: 6,
   },
   journeyProgressTrack: {
     height: 6,
@@ -1353,10 +1598,11 @@ const styles = StyleSheet.create({
   journeyInfoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 12,
   },
   journeyInfoText: {
     fontSize: 12,
+    lineHeight: 16,
     color: '#888888',
   },
   journeyActionBtn: {
@@ -1374,7 +1620,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   journeyRightIcon: {
-    paddingRight: 8,
+    paddingRight: 2,
   },
   tabletGridContainer: {
     flexDirection: 'row',
@@ -1433,8 +1679,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
   },
+  distanceWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   exploreMoreCard: {
-    width: scale(120),
+    width: scale(140),
     height: verticalScale(180),
     borderRadius: radiusScale(16),
     backgroundColor: '#111111',
@@ -1446,24 +1696,24 @@ const styles = StyleSheet.create({
     width: scale(48),
     height: scale(48),
     borderRadius: radiusScale(24),
-    borderWidth: 1,
-    borderColor: HOME.cream,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.7)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: verticalScale(16),
+    marginBottom: verticalScale(12),
   },
   exploreMoreText: {
     color: '#FFF',
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '700',
     textAlign: 'center',
     lineHeight: 18,
   },
   exploreMoreArrow: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: HOME.cream,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 12,

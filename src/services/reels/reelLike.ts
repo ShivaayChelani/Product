@@ -1,4 +1,5 @@
 import { likeReel, unlikeReel } from '../reelService';
+import { getBaseReelId } from '../../components/reels/reelFeedPagination';
 import type { ReelLikeResult } from './reelLikeState';
 
 export type { ReelLikeSnapshot, ReelLikeResult } from './reelLikeState';
@@ -11,7 +12,7 @@ export {
 const pendingReelLikes = new Set<string>();
 
 export function isReelLikePending(reelId: string): boolean {
-  return pendingReelLikes.has(reelId);
+  return pendingReelLikes.has(getBaseReelId(reelId));
 }
 
 /**
@@ -23,21 +24,22 @@ export async function commitReelLikeToggle(
   currentlyLiked: boolean,
   userId: string,
 ): Promise<ReelLikeResult> {
-  if (!reelId || !userId) {
+  const baseId = getBaseReelId(reelId);
+  if (!baseId || !userId) {
     throw new Error('Reel like requires a reel id and an authenticated user.');
   }
-  if (pendingReelLikes.has(reelId)) {
+  if (pendingReelLikes.has(baseId)) {
     throw new Error('Like already in progress.');
   }
-  pendingReelLikes.add(reelId);
+  pendingReelLikes.add(baseId);
   try {
     if (currentlyLiked) {
-      await unlikeReel(reelId, userId);
+      await unlikeReel(baseId, userId);
       return { isLiked: false, delta: -1 };
     }
-    await likeReel(reelId, userId);
+    await likeReel(baseId, userId);
     return { isLiked: true, delta: 1 };
   } finally {
-    pendingReelLikes.delete(reelId);
+    pendingReelLikes.delete(baseId);
   }
 }

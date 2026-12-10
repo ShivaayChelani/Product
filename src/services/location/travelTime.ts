@@ -1,17 +1,16 @@
 /**
  * Travel-time utilities for PalSafar.
  *
- * Routing provider: OSRM (OpenStreetRoute Market) — primary routing source.
- * getEstimatedTravelTime() uses OSRM for ETA/distance in the place detail card.
- *
- * When routing is unavailable, a geodesic-based *estimate* is returned with
- * source: "fallback". That is NOT driving time and must be labeled "Est.".
+ * Routing priority for driving:
+ *   1. PalSafar backend /routing/directions (Google Routes API with TRAFFIC_AWARE ETA).
+ *   2. OSRM fallback with realistic India driving-speed calibration.
+ *   3. Geodesic-based estimate (source: "fallback") when all routing fails.
  */
 import { parseLatLng, type LatLng } from './distance';
 
 export type TravelMode = 'driving';
 export type TravelTimeSource = 'routing' | 'fallback';
-export type TravelRouteProvider = 'osrm' | 'fallback' | string;
+export type TravelRouteProvider = 'google' | 'osrm' | 'fallback' | string;
 
 export type TravelTimeResult = {
   durationSeconds: number;
@@ -23,20 +22,40 @@ export type TravelTimeResult = {
 
 /** Default mixed India driving speed km/h */
 export const DEFAULT_DRIVING_SPEED_KMH = 28;
+const MAX_OSRM_URBAN_SPEED_KMH = 30;
+const MAX_OSRM_INTERCITY_SPEED_KMH = 45;
+const URBAN_DISTANCE_THRESHOLD_M = 40_000;
 const FALLBACK_ROAD_FACTOR = 1.25;
 const FALLBACK_METERS_PER_SECOND = (DEFAULT_DRIVING_SPEED_KMH * 1000) / 3600;
 
 type CacheEntry = { result: TravelTimeResult; expiresAt: number };
 
 const travelCache = new Map<string, CacheEntry>();
+const inFlightTravel = new Map<string, Promise<TravelTimeResult | null>>();
 
 export function originBucketKey(lat: number, lng: number): string {
-  const q = (n: number) => (Math.floor(n / 0.001) * 0.001).toFixed(3);
+  const q = (n: number) => (Math.floor(n / 0.0002) * 0.0002).toFixed(4);
   return `${q(lat)},${q(lng)}`;
 }
 
 export function travelCacheKey(origin: LatLng, destination: LatLng, mode: TravelMode = 'driving'): string {
   return `${mode}|${originBucketKey(origin.latitude, origin.longitude)}|${destination.latitude.toFixed(5)},${destination.longitude.toFixed(5)}`;
+}
+
+/**
+ * Public OSRM ignores live traffic, intersections, and Indian city road speeds
+ * (often assuming ~50 km/h inside cities). Floor duration to a realistic speed
+ * ceiling when live-traffic routing was unavailable.
+ */
+export function calibrateOsrmDrivingSeconds(distanceMeters: number, rawDurationSeconds: number): number {
+  if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return rawDurationSeconds;
+  if (!Number.isFinite(rawDurationSeconds) || rawDurationSeconds <= 0) return rawDurationSeconds;
+  const maxSpeedKmh =
+    distanceMeters <= URBAN_DISTANCE_THRESHOLD_M
+      ? MAX_OSRM_URBAN_SPEED_KMH
+      : MAX_OSRM_INTERCITY_SPEED_KMH;
+  const minRealisticSeconds = Math.round(distanceMeters / ((maxSpeedKmh * 1000) / 3600));
+  return Math.max(Math.round(rawDurationSeconds), minRealisticSeconds);
 }
 
 export function estimateFallbackTravelSeconds(geodesicMeters: number): number {
@@ -64,8 +83,8 @@ export function formatDriveDistanceLabel(distanceMeters: number, _durationSecond
 
 /**
  * Estimated travel time from origin to destination.
- * Uses OSRM API as the primary routing source.
- * Falls back to geodesic estimate when OSRM is unavailable.
+ * Prefers backend Google Routes (TRAFFIC_AWARE), falls back to calibrated OSRM,
+ * and finally to geodesic estimate when all routing is unavailable.
  */
 export async function getEstimatedTravelTime(input: {
   origin: LatLng;
@@ -76,31 +95,77 @@ export async function getEstimatedTravelTime(input: {
   const destination = parseLatLng(input.destination.latitude, input.destination.longitude);
   if (!origin || !destination) return null;
 
-  // Import lazily to avoid circular dependencies
+  const mode = input.mode ?? 'driving';
+  const cacheKey = travelCacheKey(origin, destination, mode);
+  const cached = travelCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.result;
+  }
+
+  const pending = inFlightTravel.get(cacheKey);
+  if (pending) return pending;
+
+  const task = computeTravelTime(origin, destination, mode, cacheKey).finally(() => {
+    inFlightTravel.delete(cacheKey);
+  });
+  inFlightTravel.set(cacheKey, task);
+  return task;
+}
+
+async function computeTravelTime(
+  origin: LatLng,
+  destination: LatLng,
+  mode: TravelMode,
+  cacheKey: string,
+): Promise<TravelTimeResult | null> {
+
+  // 1. Try live traffic-aware directions from backend (Google Routes API)
+  const { getBackendDirectionsRoute } = await import('../routing/directionsService');
+  const trafficRouted = await getBackendDirectionsRoute(
+    origin.latitude,
+    origin.longitude,
+    destination.latitude,
+    destination.longitude,
+  );
+  if (trafficRouted && trafficRouted.source === 'routing') {
+    const result: TravelTimeResult = {
+      durationSeconds: trafficRouted.durationSeconds,
+      distanceMeters: trafficRouted.distanceMeters,
+      source: 'routing',
+      provider: 'google',
+    };
+    travelCache.set(cacheKey, {
+      result,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    });
+    return result;
+  }
+
+  // 2. Fall back to OSRM with urban-speed sanity calibration
   const { getOSRMRoute } = await import('../routing/osrmService');
   const routed = await getOSRMRoute(
     origin.latitude,
     origin.longitude,
     destination.latitude,
     destination.longitude,
-    'driving',
+    mode,
   );
 
   if (routed && routed.source === 'routing') {
     const result: TravelTimeResult = {
-      durationSeconds: routed.durationSeconds,
+      durationSeconds: calibrateOsrmDrivingSeconds(routed.distanceMeters, routed.durationSeconds),
       distanceMeters: routed.distanceMeters,
       source: 'routing',
       provider: 'osrm',
     };
-    travelCache.set(travelCacheKey(origin, destination, input.mode ?? 'driving'), {
+    travelCache.set(cacheKey, {
       result,
-      expiresAt: Date.now() + 10 * 60 * 1000,
+      expiresAt: Date.now() + 5 * 60 * 1000,
     });
     return result;
   }
 
-  // Mapbox fallback (straight-line) or complete failure — use geodesic
+  // 3. Complete routing failure — use geodesic estimate
   const geodesic = haversineDistance(
     origin.latitude,
     origin.longitude,
@@ -110,15 +175,16 @@ export async function getEstimatedTravelTime(input: {
   if (!Number.isFinite(geodesic)) return null;
   const durationSeconds = estimateFallbackTravelSeconds(geodesic);
   if (!Number.isFinite(durationSeconds)) return null;
+  const roadishMeters = Math.round(geodesic * FALLBACK_ROAD_FACTOR);
   const result: TravelTimeResult = {
     durationSeconds,
-    distanceMeters: geodesic,
+    distanceMeters: roadishMeters,
     source: 'fallback',
     provider: 'fallback',
   };
-  travelCache.set(travelCacheKey(origin, destination, input.mode ?? 'driving'), {
+  travelCache.set(cacheKey, {
     result,
-    expiresAt: Date.now() + 10 * 60 * 1000,
+    expiresAt: Date.now() + 2 * 60 * 1000,
   });
   return result;
 }

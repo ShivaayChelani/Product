@@ -37,10 +37,13 @@ const CATEGORIES: { value: HiddenGemCategory; label: string; emoji: string }[] =
 ];
 
 async function reverseGeocodeCityState(lat: number, lng: number): Promise<{ city: string; state: string }> {
-  const res = await fetch(
+  const { fetchWithTimeout } = require('../utils/fetchWithTimeout') as typeof import('../utils/fetchWithTimeout');
+  const res = await fetchWithTimeout(
     `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=14&addressdetails=1`,
     { headers: { 'Accept-Language': 'en', 'User-Agent': 'PalSafar-Mobile/1.0' } },
+    5000,
   );
+  if (!res.ok) return { city: '', state: '' };
   const data = await res.json();
   const addr = data?.address || {};
   const city =

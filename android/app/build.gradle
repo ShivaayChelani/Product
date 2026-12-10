@@ -178,4 +178,9 @@ dependencies {
 }
 
 apply from: "../../node_modules/react-native-vector-icons/fonts.gradle"
-// apply from: "../../node_modules/@sentry/react-native/sentry.gradle"
+
+def sentryGradleFile = file("../../node_modules/@sentry/react-native/sentry.gradle")
+def sentryToken = System.getenv("SENTRY_AUTH_TOKEN")
+if (sentryGradleFile.exists() && sentryToken != null && !sentryToken.trim().isEmpty() && sentryToken != "dummy") {
+    apply from: "../../node_modules/@sentry/react-native/sentry.gradle"
+}

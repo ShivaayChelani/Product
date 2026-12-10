@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
@@ -9,12 +9,13 @@ import { useUserContext } from '../context/UserContext';
 import { TH, SERIF, SANS, SANS_BOLD, SANS_SEMI } from '../features/treasureHunt/theme';
 import { classifyTreasureHuntLoadError } from '../features/treasureHunt/treasureHuntErrors';
 import { TreasureHuntGuestBlock } from '../components/ui/TreasureHuntGuestBlock';
+import { DailyTravelQuizSection } from '../features/treasureHunt/DailyTravelQuizSection';
 
 export default function TreasureHuntLandingScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { effectivePosition, hasPermission, gpsEnabled, requestPermission, openLocationSettings } = useLocationContext();
-  const { isAuthenticated, isGuest } = useUserContext();
+  const { isAuthenticated, isGuest, setUser } = useUserContext();
 
   const [city, setCity] = useState<string | null>(null);
   const [hunt, setHunt] = useState<TreasureHunt | null>(null);
@@ -100,6 +101,10 @@ export default function TreasureHuntLandingScreen() {
       setStarting(false);
     }
   };
+
+  const handleQuizRewardAwarded = useCallback((pts: number) => {
+    setUser(prev => ({ ...prev, totalPoints: (prev.totalPoints || 0) + pts }));
+  }, [setUser]);
 
   const guest = isGuest || !isAuthenticated;
 
@@ -206,17 +211,19 @@ export default function TreasureHuntLandingScreen() {
               </View>
 
               {noRiddles ? (
-                <View style={styles.noHuntCard}>
-                  <View style={styles.noHuntIconWrap}>
-                    <Icon name="map-outline" size={30} color={TH.gold} />
+                <>
+                  <View style={styles.noHuntCard}>
+                    <View style={styles.noHuntIconWrap}>
+                      <Icon name="map-outline" size={30} color={TH.gold} />
+                    </View>
+                    <Text style={styles.noHuntTitle}>No Local Hunts In {city || 'Your City'} Yet</Text>
+                    <Text style={styles.noHuntText}>
+                      Play today's India travel riddle below to earn +20 PalPoints, or plan a trip to an active hunt city!
+                    </Text>
                   </View>
-                  <Text style={styles.noHuntTitle}>No Treasure Hunts Here Yet</Text>
-                  <Text style={styles.noHuntText}>
-                    {city
-                      ? `No active Treasure Hunt found in ${city} right now. Check back soon!`
-                      : 'No active Treasure Hunt found in your city right now. Check back soon!'}
-                  </Text>
-                </View>
+
+                  <DailyTravelQuizSection city={city} onRewardAwarded={handleQuizRewardAwarded} />
+                </>
               ) : isAttemptedToday ? (
                 <View style={styles.huntCard}>
                   <View style={styles.huntCardHeader}>

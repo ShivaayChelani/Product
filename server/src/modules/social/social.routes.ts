@@ -10,6 +10,8 @@ import {
   createReelSchema,
   updateReelSchema,
   createCommentSchema,
+  reportReelSchema,
+  toggleFeatureReelSchema,
   verifyCreatorSchema,
   createCollectionSchema,
   updateCollectionSchema,
@@ -53,7 +55,7 @@ router.post('/reels/:id/comments', authenticate, validate(createCommentSchema), 
 router.get('/reels/:id/comments', optionalAuth, socialController.listComments);
 
 // Reports (uses ReelReport model)
-router.post('/reels/:id/report', authenticate, socialController.reportReel);
+router.post('/reels/:id/report', authenticate, validate(reportReelSchema), socialController.reportReel);
 router.get('/admin/reel-reports', authenticate, requireAdmin, validate(adminReelReportsQuerySchema, 'query'), socialController.listReelReports);
 
 // ── Collections Endpoints ──
@@ -70,6 +72,6 @@ router.get('/admin/creators', authenticate, requireAdmin, socialController.listC
 router.patch('/admin/creators/:id/verify', authenticate, requireContentOps, validate(verifyCreatorSchema), socialController.verifyCreator);
 router.get('/admin/reels', authenticate, requireAdmin, socialController.listAllReels);
 router.delete('/admin/reels/:id', authenticate, requireContentOps, socialController.deleteReel);
-router.patch('/admin/reels/:id/feature', authenticate, requireContentOps, socialController.toggleFeatureReel);
+router.patch('/admin/reels/:id/feature', authenticate, requireContentOps, validate(toggleFeatureReelSchema), socialController.toggleFeatureReel);
 
 export default router;

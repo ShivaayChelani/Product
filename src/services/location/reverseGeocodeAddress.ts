@@ -143,10 +143,12 @@ export async function reverseGeocodeEventAddress(
   lat: number,
   lng: number,
 ): Promise<GeocodedAddress> {
+  const { fetchWithTimeout } = require('../../utils/fetchWithTimeout') as typeof import('../../utils/fetchWithTimeout');
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=14&addressdetails=1`,
       { headers: NOMINATIM_HEADERS },
+      5000,
     );
     if (!res.ok) return { address: '', city: '', state: '' };
     const data = await res.json();

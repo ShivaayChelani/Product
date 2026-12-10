@@ -221,8 +221,28 @@ const EVENING_AFFINITY: Record<string, number> = {
   park: 3,
 };
 
+const MORNING_AFFINITY: Record<string, number> = {
+  temple: 8,
+  religious: 8,
+  spiritual: 8,
+  gurudwara: 7,
+  fort: 8,
+  palace: 7,
+  waterfall: 8,
+  wildlife: 9,
+  trek: 9,
+  nature: 6,
+  heritage: 6,
+  garden: 5,
+  park: 4,
+};
+
 export function eveningAffinity(p: ClusterPlace): number {
   return EVENING_AFFINITY[categoryOf(p)] ?? 0;
+}
+
+export function morningAffinity(p: ClusterPlace): number {
+  return MORNING_AFFINITY[categoryOf(p)] ?? 0;
 }
 
 /** Base worth of each ★ tier, so a must-visit with no rating still ranks high. */
@@ -420,6 +440,7 @@ function growZone(
   ordered: ClusterPlace[],
   assigned: Set<string>,
   shape: ZoneShape,
+  maxPlaces?: number,
 ): Zone {
   assigned.add(hub.id);
   const members: ClusterPlace[] = [hub];
@@ -432,18 +453,20 @@ function growZone(
     .sort((a, b) => distanceBetween(hub, a) - distanceBetween(hub, b));
   for (const q of nearHub) {
     if (assigned.has(q.id)) continue;
+    if (maxPlaces && members.length >= maxPlaces) break;
     if (clusterDiameterKm([...members, q]) > shape.maxDiameterKm) continue;
     members.push(q);
     assigned.add(q.id);
   }
 
   let grew = true;
-  while (grew) {
+  while (grew && (!maxPlaces || members.length < maxPlaces)) {
     grew = false;
     const joinable = ordered
       .filter((q) => !assigned.has(q.id) && nearestDistanceTo(q, members) <= shape.joinRadiusKm)
       .sort((a, b) => nearestDistanceTo(a, members) - nearestDistanceTo(b, members));
     for (const q of joinable) {
+      if (maxPlaces && members.length >= maxPlaces) break;
       if (clusterDiameterKm([...members, q]) > shape.maxDiameterKm) continue;
       members.push(q);
       assigned.add(q.id);
@@ -472,6 +495,7 @@ function growZone(
 export function buildZones(
   pool: ClusterPlace[],
   shape: ZoneShape = DEFAULT_ZONE_SHAPE,
+  maxPlaces?: number,
 ): Zone[] {
   const ordered = [...pool].sort(byValueDesc);
   const assigned = new Set<string>();
@@ -479,7 +503,7 @@ export function buildZones(
 
   for (const hub of ordered) {
     if (assigned.has(hub.id)) continue;
-    zones.push(growZone(hub, ordered, assigned, shape));
+    zones.push(growZone(hub, ordered, assigned, shape, maxPlaces));
   }
   return zones;
 }
@@ -497,16 +521,40 @@ export function buildDayAreas(pool: ClusterPlace[], days: number): Zone[] {
   const usable = (z: Zone) => z.places.some((p) => p.isPinned || priorityTier(p) >= floor);
   if (natural.filter(usable).length >= days) return natural;
 
+  const targetPerDay = Math.max(2, Math.ceil(pool.length / Math.max(1, days)));
   const areas: Zone[] = [];
   for (const zone of natural) {
     const overfull = zone.places.length > ONE_DAY_PLACE_BUDGET;
     const sprawling = zone.diameterKm > COMPACT_OUTING_DIAMETER_KM;
-    if (overfull && sprawling) {
-      areas.push(...buildZones(zone.places, TIGHT_ZONE_SHAPE));
+    if ((overfull && sprawling) || (days > 1 && zone.places.length >= 3 && natural.filter(usable).length < days)) {
+      const tight = buildZones(zone.places, TIGHT_ZONE_SHAPE, targetPerDay);
+      if (tight.length > 1) {
+        areas.push(...tight);
+      } else {
+        const microShape: ZoneShape = { hubRadiusKm: 1.8, joinRadiusKm: 0.9, maxDiameterKm: 2.8 };
+        const micro = buildZones(zone.places, microShape, targetPerDay);
+        areas.push(...micro);
+      }
     } else {
       areas.push(zone);
     }
   }
+
+  // If still fewer usable areas than requested days, split any area with >= 3 places
+  if (areas.filter(usable).length < days && days > 1 && pool.length >= days) {
+    const refined: Zone[] = [];
+    for (const z of areas) {
+      if (z.places.length >= 3 && refined.length + (areas.length - 1) < days) {
+        const microShape: ZoneShape = { hubRadiusKm: 1.5, joinRadiusKm: 0.8, maxDiameterKm: 2.2 };
+        const sub = buildZones(z.places, microShape, targetPerDay);
+        refined.push(...sub);
+      } else {
+        refined.push(z);
+      }
+    }
+    return refined;
+  }
+
   return areas;
 }
 
@@ -607,27 +655,73 @@ function twoOpt(dayStart: LatLng, order: ClusterPlace[], lockFirst: boolean): Cl
 }
 
 /**
- * Nudge an aarti / sunset / market style stop into the last slot when the
- * detour is small. Keeps Gwarighat's evening aarti at the end of the day
- * instead of at 10am.
+ * Align intra-day stop sequence with how a human explores a city:
+ * - Morning-best stops (temples, forts, waterfalls, nature) start earlier,
+ * - Midday stops sit naturally in the middle (museums, heritage, shrines),
+ * - Sunset/evening highlights (beaches, viewpoints, markets, ghats) anchor the finish,
+ * while strictly keeping geographic efficiency (never forcing big detours).
  */
-function preferEveningFinish(dayStart: LatLng, order: ClusterPlace[], lockFirst: boolean): ClusterPlace[] {
+function preferHumanDayFlow(dayStart: LatLng, order: ClusterPlace[], lockFirst: boolean): ClusterPlace[] {
   if (order.length < 2) return order;
-  const last = order[order.length - 1];
-  const lastAffinity = eveningAffinity(last);
   const startIdx = lockFirst ? 1 : 0;
+  let current = [...order];
+  const baseLen = pathKm(dayStart, current);
 
-  let bestOrder = order;
-  let bestAffinity = lastAffinity;
-  const baseLen = pathKm(dayStart, order);
+  // 0) If the day accidentally opens on a dedicated sunset/evening spot (e.g. a
+  // beach or market at 9 AM) while better morning/daytime spots exist in the
+  // same day, rotate or reverse it so the traveler gets a morning-to-sunset arc
+  // within a modest intra-city detour (<= 4.5 km).
+  if (!lockFirst && current.length >= 2) {
+    const first = current[0];
+    const firstIsEveningOnly = eveningAffinity(first) >= 7 && morningAffinity(first) <= 2;
+    const hasEarlierFriendly = current.slice(1).some((p) => eveningAffinity(p) <= 2 || morningAffinity(p) >= 4);
+    if (firstIsEveningOnly && hasEarlierFriendly) {
+      const reversed = [...current].reverse();
+      const rotated = [...current.slice(1), first];
+      const candidates = [reversed, rotated].sort((a, b) => pathKm(dayStart, a) - pathKm(dayStart, b));
+      const bestShift = candidates[0];
+      const maxAllowed = Math.max(baseLen * 1.25 + 1.5, baseLen + 4.5);
+      if (pathKm(dayStart, bestShift) <= maxAllowed) {
+        current = bestShift;
+      }
+    }
+  }
 
-  for (let i = startIdx; i < order.length - 1; i++) {
-    const candidatePlace = order[i];
+  // 1) Nudge strongest morning opener into slot `startIdx` when detour is small.
+  if (current.length - startIdx >= 2) {
+    let bestMorningIdx = startIdx;
+    let bestMorningScore = morningAffinity(current[startIdx]) - eveningAffinity(current[startIdx]) * 0.5;
+    for (let i = startIdx + 1; i < current.length; i++) {
+      const score = morningAffinity(current[i]) - eveningAffinity(current[i]) * 0.5;
+      if (score >= bestMorningScore + 3) {
+        const candidate = [
+          ...current.slice(0, startIdx),
+          current[i],
+          ...current.slice(startIdx, i),
+          ...current.slice(i + 1),
+        ];
+        if (pathKm(dayStart, candidate) <= baseLen * 1.12 + 0.5) {
+          current = candidate;
+          bestMorningIdx = i;
+          bestMorningScore = score;
+        }
+      }
+    }
+    void bestMorningIdx;
+  }
+
+  // 2) Nudge strongest evening/sunset stop (beach, viewpoint, ghat, market) to finish.
+  const last = current[current.length - 1];
+  let bestOrder = current;
+  let bestAffinity = eveningAffinity(last);
+  const afterMorningLen = pathKm(dayStart, current);
+
+  for (let i = startIdx; i < current.length - 1; i++) {
+    const candidatePlace = current[i];
     const affinity = eveningAffinity(candidatePlace);
     if (affinity <= bestAffinity + 2) continue;
-    const candidate = [...order.slice(0, i), ...order.slice(i + 1), candidatePlace];
-    const len = pathKm(dayStart, candidate);
-    if (len <= baseLen * 1.12 + 0.5) {
+    const candidate = [...current.slice(0, i), ...current.slice(i + 1), candidatePlace];
+    if (pathKm(dayStart, candidate) <= Math.max(baseLen, afterMorningLen) * 1.15 + 0.5) {
       bestOrder = candidate;
       bestAffinity = affinity;
     }
@@ -660,7 +754,7 @@ export function routeDay(
     ? [locked, ...nearestNeighborPath({ lat: locked.latitude, lng: locked.longitude }, rest)]
     : nearestNeighborPath(dayStart, rest);
   order = twoOpt(dayStart, order, !!locked);
-  order = preferEveningFinish(dayStart, order, !!locked);
+  order = preferHumanDayFlow(dayStart, order, !!locked);
 
   const approachKm = distanceFromPoint(dayStart, order[0]);
   const approachMinutes = estimateTravelMinutes(approachKm, speedKmh);
@@ -725,10 +819,10 @@ export interface PackOptions {
 /** Diminishing value for repeating the same kind of place in one day. */
 function saturationFactor(sameCategoryCount: number): number {
   if (sameCategoryCount <= 0) return 1;
-  if (sameCategoryCount === 1) return 0.9;
-  if (sameCategoryCount === 2) return 0.5;
-  if (sameCategoryCount === 3) return 0.25;
-  return 0.12;
+  if (sameCategoryCount === 1) return 0.78;
+  if (sameCategoryCount === 2) return 0.45;
+  if (sameCategoryCount === 3) return 0.22;
+  return 0.1;
 }
 
 function countSameCategory(chosen: ClusterPlace[], p: ClusterPlace): number {
@@ -1244,13 +1338,21 @@ export function planZoneItinerary(
       );
     }
 
+    // Reserve enough unvisited stops so earlier days cannot hog compact bonuses
+    // or all maxStopsPerDay slots and starve later days down to 1 stop.
+    const fairStopsCap = remainingDays > 1 && unused.length < remainingDays * options.maxStopsPerDay
+      ? Math.min(options.maxStopsPerDay, Math.max(2, Math.ceil(unused.length / remainingDays)))
+      : options.maxStopsPerDay;
+    const allowDayCompactBonus = allowCompactBonus
+      && (remainingDays === 1 || unused.length >= remainingDays * (options.maxStopsPerDay + 1));
+
     const packOpts: PackOptions = {
       days: options.days,
-      maxStopsPerDay: options.maxStopsPerDay,
+      maxStopsPerDay: fairStopsCap,
       maxMinutesPerDay: options.maxMinutesPerDay,
       speedKmh,
       tierFloor,
-      allowCompactBonus,
+      allowCompactBonus: allowDayCompactBonus,
       // A neighbouring area may only be absorbed when there are more areas left
       // than days to spend; otherwise that area is tomorrow's day.
       // DISABLED: User requested to base stop count on duration and NOT force 6 places per day.
@@ -1303,9 +1405,24 @@ export function planZoneItinerary(
     if (chosen) best = { ...chosen.pick, score: chosen.score };
 
     if (!best) {
-      if (debug) decisions.push('DAY ' + dayNumber + ': no fresh area remains — rest day');
-      debugLog.push(...decisions);
-      break;
+      // Dynamic fallback: If there are unused places and remaining days, build an area from unused places
+      if (unused.length > 0 && remainingDays > 0) {
+        const remainingOrdered = [...unused].sort(byValueDesc);
+        const nextHub = remainingOrdered[0];
+        const dynamicZone = buildZoneAround(nextHub, unused);
+        const dynamicPacked = packDay(dynamicZone, [dynamicZone], usedIds, dayStart, {
+          ...packOpts,
+          seedId: seedFor(dynamicZone) || nextHub.id,
+        });
+        if (dynamicPacked.stops.length > 0) {
+          best = { zone: dynamicZone, packed: dynamicPacked, score: 100 };
+        }
+      }
+      if (!best) {
+        if (debug) decisions.push('DAY ' + dayNumber + ': no fresh area remains — rest day');
+        debugLog.push(...decisions);
+        break;
+      }
     }
 
     // The area is settled — now fill the day out properly, covering everything
@@ -1329,15 +1446,18 @@ export function planZoneItinerary(
     const last = best.packed.stops[best.packed.stops.length - 1];
     const dayEnd = { lat: last.latitude, lng: last.longitude, label: last.name };
 
-    // Close today's area only. Leftovers from THIS area are dropped rather than
-    // deferred — a second trip for them would send the traveler back to streets
-    // they already walked. Neighbouring areas stay open for later days.
+    // Close today's area only.
     usedAreaIds.add(best.zone.id);
+    // Close today's area only. Leftovers from this area are preserved whenever
+    // there are more days remaining in the trip, so the traveler never gets empty days.
     const droppedNames: string[] = [];
-    for (const p of best.zone.places) {
-      if (usedIds.has(p.id) || p.isPinned) continue;
-      usedIds.add(p.id);
-      droppedNames.push(p.name);
+    const mustPreserveLeftovers = remainingDays > 1;
+    if (!mustPreserveLeftovers) {
+      for (const p of best.zone.places) {
+        if (usedIds.has(p.id) || p.isPinned) continue;
+        usedIds.add(p.id);
+        droppedNames.push(p.name);
+      }
     }
 
     if (debug) {
@@ -1473,6 +1593,95 @@ export function planZoneItinerary(
       previousDayEnd = { lat: last.latitude, lng: last.longitude, label: last.name };
     } else {
       forceOntoShortestDay();
+    }
+  }
+
+  // Fill any remaining days with unvisited places from the pool so no days are left blank
+  while (days.length < options.days) {
+    const unvisited = pool.filter((p) => !usedIds.has(p.id));
+    if (!unvisited.length) break;
+    const nextHub = [...unvisited].sort(byValueDesc)[0];
+    const newZone = buildZoneAround(nextHub, unvisited);
+    const targetPerDay = Math.max(1, Math.ceil(unvisited.length / (options.days - days.length)));
+    const packed = packDay(newZone, [newZone], usedIds, previousDayEnd, {
+      days: options.days,
+      maxStopsPerDay: Math.min(options.maxStopsPerDay, targetPerDay),
+      maxMinutesPerDay: options.maxMinutesPerDay,
+      speedKmh,
+      tierFloor: membershipMinTier(options.days),
+      allowCompactBonus,
+      seedId: nextHub.id,
+      debug,
+    });
+    if (!packed.stops.length) break;
+    for (const s of packed.stops) usedIds.add(s.id);
+    days.push(packed.stops);
+    const last = packed.stops[packed.stops.length - 1];
+    plannedDays.push({
+      dayNumber: days.length,
+      dayStart: previousDayEnd,
+      dayEnd: { lat: last.latitude, lng: last.longitude, label: last.name },
+      regionAnchorId: nextHub.id,
+      regionAnchorName: nextHub.name,
+      stops: packed.stops,
+      decisions: ['filled remaining trip day with nearby sights'],
+    });
+    previousDayEnd = { lat: last.latitude, lng: last.longitude, label: last.name };
+  }
+
+  // Prioritize unvisited areas first; only borrow unvisited leftovers from an
+  // earlier area when the pool is rich (>= 9 places) and a day still has < 3 stops.
+  const closedZonePlaceIds = new Set<string>();
+  for (const z of zones) {
+    if (usedAreaIds.has(z.id)) {
+      for (const zp of z.places) closedZonePlaceIds.add(zp.id);
+    }
+  }
+  const allowRichCityCrossRescue = pool.length >= Math.max(9, options.days * 3);
+  const desiredMinStops = allowRichCityCrossRescue ? Math.min(options.maxStopsPerDay, 3) : 2;
+  for (let dIdx = 0; dIdx < days.length; dIdx++) {
+    if (days[dIdx].length >= desiredMinStops) continue;
+    const dayStart = plannedDays[dIdx]?.dayStart || options.origin;
+    const floor = resolveActiveTierFloor(pool, options.days);
+    let safety = 0;
+    while (days[dIdx].length < desiredMinStops && safety < 4) {
+      safety++;
+      const current = days[dIdx];
+      const candidates = pool
+        .filter((p) => {
+          if (usedIds.has(p.id)) return false;
+          if (!allowRichCityCrossRescue && closedZonePlaceIds.has(p.id)) return false;
+          return p.isPinned || priorityTier(p) >= Math.min(floor, LOCAL_TOPUP_MIN_TIER);
+        })
+        .map((p) => {
+          const hop = current.length ? nearestDistanceTo(p, current) : distanceFromPoint(dayStart, p);
+          const closedPenalty = closedZonePlaceIds.has(p.id) ? 18 : 0;
+          return {
+            p,
+            hop,
+            score: experienceValue(p) * saturationFactor(countSameCategory(current, p)) - hop * 5 - closedPenalty,
+          };
+        })
+        .filter((c) => c.hop <= 14)
+        .sort((a, b) => b.score - a.score);
+
+      let added = false;
+      for (const { p } of candidates) {
+        const trial = routeDay([...current, p], dayStart, speedKmh);
+        if (trial.totalMinutes <= options.maxMinutesPerDay && trial.spanKm <= MAX_DAY_SPAN_KM) {
+          days[dIdx] = trial.stops;
+          usedIds.add(p.id);
+          if (plannedDays[dIdx]) {
+            const last = trial.stops[trial.stops.length - 1];
+            plannedDays[dIdx].stops = trial.stops;
+            plannedDays[dIdx].dayEnd = { lat: last.latitude, lng: last.longitude, label: last.name };
+            plannedDays[dIdx].decisions.push('RESCUE thin day with nearby ' + p.name);
+          }
+          added = true;
+          break;
+        }
+      }
+      if (!added) break;
     }
   }
 

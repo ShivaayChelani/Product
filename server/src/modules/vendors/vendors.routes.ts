@@ -8,7 +8,7 @@ import {
   registerVendorSchema, updateVendorSchema, verifyVendorSchema,
   createOfferSchema, updateOfferSchema, adminUpdateVendorSchema,
   createVendorReelSchema, updateVendorReelSchema, vendorReelArchiveSchema,
-  adminFeatureOfferSchema, adminModerateOfferSchema,
+  adminFeatureOfferSchema, adminModerateOfferSchema, adminDisableOfferSchema,
   vendorReviewSchema,
   vendorMapQuerySchema,
   vendorLocationSearchSchema,
@@ -95,7 +95,7 @@ router.patch('/:id/location', authenticate, requireVendorMutator, validate(admin
 router.get('/admin/offers/all', authenticate, requireAdmin, vendorsController.adminListAllOffers);
 router.get('/admin/offers/:offerId/analytics', authenticate, requireAdmin, vendorsController.adminGetOfferAnalytics);
 router.patch('/admin/offers/:offerId/feature', authenticate, requireVendorMutator, validate(adminFeatureOfferSchema), vendorsController.adminFeatureOffer);
-router.patch('/admin/offers/:offerId/disable', authenticate, requireVendorMutator, vendorsController.adminDisableOffer);
+router.patch('/admin/offers/:offerId/disable', authenticate, requireVendorMutator, validate(adminDisableOfferSchema), vendorsController.adminDisableOffer);
 router.patch('/admin/offers/:offerId/enable', authenticate, requireVendorMutator, vendorsController.adminEnableOffer);
 router.delete('/admin/offers/:offerId', authenticate, requireVendorMutator, vendorsController.adminRemoveOffer);
 router.patch('/admin/offers/:offerId/moderate', authenticate, requireVendorMutator, validate(adminModerateOfferSchema), vendorsController.adminModerateOffer);

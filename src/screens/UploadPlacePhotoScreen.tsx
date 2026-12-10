@@ -13,7 +13,7 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { MaterialIcons } from '../utils/Icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomSafePadding } from '../design/responsive';
@@ -35,13 +35,44 @@ type SelectedPlace = {
 
 export default function UploadPlacePhotoScreen() {
   const navigation = useNavigation();
+  const route = useRoute<any>();
   const insets = useSafeAreaInsets();
   const contentPadBottom = useBottomSafePadding(24);
+
+  const initialPlace: SelectedPlace | null = route.params?.place
+    ? {
+        id: route.params.place.id,
+        name: route.params.place.name,
+        location:
+          route.params.place.location ||
+          route.params.place.vicinity ||
+          route.params.place.city ||
+          'India',
+        latitude: route.params.place.latitude,
+        longitude: route.params.place.longitude,
+      }
+    : null;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PlaceResponse[]>([]);
   const [searching, setSearching] = useState(false);
-  const [selectedPlace, setSelectedPlace] = useState<SelectedPlace | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<SelectedPlace | null>(initialPlace);
+
+  useEffect(() => {
+    if (route.params?.place) {
+      setSelectedPlace({
+        id: route.params.place.id,
+        name: route.params.place.name,
+        location:
+          route.params.place.location ||
+          route.params.place.vicinity ||
+          route.params.place.city ||
+          'India',
+        latitude: route.params.place.latitude,
+        longitude: route.params.place.longitude,
+      });
+    }
+  }, [route.params?.place]);
 
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [caption, setCaption] = useState('');
@@ -155,13 +186,41 @@ export default function UploadPlacePhotoScreen() {
   };
 
   const handlePickImage = async () => {
-    const result = await ImagePicker.launchImageLibrary({
-      mediaType: 'photo',
-      quality: 0.8,
-    });
-    if (result.assets && result.assets[0].uri) {
-      setImageUri(result.assets[0].uri);
-    }
+    Alert.alert('Upload Photo', 'Choose photo source', [
+      {
+        text: 'Take Photo',
+        onPress: async () => {
+          try {
+            const result = await ImagePicker.launchCamera({
+              mediaType: 'photo',
+              quality: 0.8,
+            });
+            if (result.assets && result.assets[0].uri) {
+              setImageUri(result.assets[0].uri);
+            }
+          } catch {
+            /* ignore */
+          }
+        },
+      },
+      {
+        text: 'Choose from Gallery',
+        onPress: async () => {
+          try {
+            const result = await ImagePicker.launchImageLibrary({
+              mediaType: 'photo',
+              quality: 0.8,
+            });
+            if (result.assets && result.assets[0].uri) {
+              setImageUri(result.assets[0].uri);
+            }
+          } catch {
+            /* ignore */
+          }
+        },
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const handleUpload = async () => {

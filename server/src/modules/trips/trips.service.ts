@@ -1,6 +1,7 @@
 import { Prisma, TravelPace, TimePreference, AvoidOption } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { ApiError, ErrorCodes } from '../../shared/utils/ApiError';
+import { pickAllowedFields } from '../../shared/security/fieldSecurity';
 import { paginatedResponse, getPaginationParams } from '../../shared/utils/pagination';
 import { resolvePlace } from '../places/services/places.helpers';
 import { env } from '../../config/env';
@@ -951,7 +952,22 @@ export const tripsService = {
   async update(id: string, data: any, userId: string) {
     const trip = await assertTripAccess(id, userId, 'edit');
 
-    const updateData: any = { ...data };
+    const updateData: any = pickAllowedFields(data as Record<string, unknown>, [
+      'title',
+      'description',
+      'destination',
+      'days',
+      'travelers',
+      'transportation',
+      'budget',
+      'accommodation',
+      'interests',
+      'coverImage',
+      'status',
+      'pace',
+      'timePreference',
+      'avoid',
+    ] as const);
     if (data.startDate) updateData.startDate = new Date(data.startDate);
     if (data.endDate) updateData.endDate = new Date(data.endDate);
 
@@ -1125,9 +1141,24 @@ export const tripsService = {
     const { tripId } = await getTripIdForStop(id);
     await assertTripAccess(tripId, userId, 'edit');
 
+    const allowedData = pickAllowedFields(data as Prisma.TripPlanStopUncheckedUpdateInput, [
+      'order',
+      'startTime',
+      'endTime',
+      'duration',
+      'cost',
+      'entryFee',
+      'distanceFromPrev',
+      'transportMode',
+      'timeSlot',
+      'notes',
+      'reason',
+      'isPinned',
+    ] as const);
+
     return prismaStop.update({
       where: { id },
-      data,
+      data: allowedData,
       include: {
         place: {
           select: {

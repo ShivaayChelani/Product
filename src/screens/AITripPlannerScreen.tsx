@@ -14,7 +14,7 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useRoute } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { DEV_FLAGS } from '../config/devFlags';
 import { useUserContext } from '../context/UserContext';
@@ -267,9 +267,21 @@ export default function AITripPlannerScreen({
   const [locating, setLocating] = useState(false);
   const [travelStyleId, setTravelStyleId] = useState(() => paceToTravelStyleId(selectedPace));
   const [companionUi, setCompanionUi] = useState<CompanionUiKey>(() => companionToUiKey(selectedCompanions));
+  const route = useRoute<any>();
   const [memberCount, setMemberCount] = useState('');
   const userEditedDestination = useRef(false);
   const gpsPrefillAttempted = useRef(false);
+
+  useEffect(() => {
+    const params = route?.params;
+    if (params?.destination) {
+      userEditedDestination.current = true;
+      setDestination(params.destination);
+    }
+    if (params?.days) {
+      handleSetDays(Number(params.days));
+    }
+  }, [route?.params]);
 
   const palPoints = user?.totalPoints ?? 0;
   const { suggestions, loading: suggestLoading, clear: clearSuggestions } = useDestinationAutocomplete(
@@ -772,11 +784,14 @@ export default function AITripPlannerScreen({
 }
 
 async function reverseGeocode(lat: number, lon: number): Promise<string | null> {
+  const { fetchWithTimeout } = require('../utils/fetchWithTimeout') as typeof import('../utils/fetchWithTimeout');
   try {
-    const response = await fetch(
+    const response = await fetchWithTimeout(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=10&addressdetails=1`,
       { headers: { 'Accept-Language': 'en', 'User-Agent': 'PalSafar-Mobile/1.0' } },
+      5000,
     );
+    if (!response.ok) return null;
     const data = await response.json();
     const addr = data.address || {};
     const city = addr.city || addr.town || addr.village || addr.county || '';

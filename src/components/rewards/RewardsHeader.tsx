@@ -57,7 +57,11 @@ export const RewardsHeader = ({ onMenuPress }: { onMenuPress: () => void }) => {
       </View>
 
       <View style={[styles.rightActions, { zIndex: 10 }]}>
-        <TouchableOpacity style={styles.pointsBadge} activeOpacity={0.8}>
+        <TouchableOpacity
+          style={styles.pointsBadge}
+          activeOpacity={0.8}
+          onPress={() => navigation.navigate('RewardsWallet')}
+        >
           <PalPointsIcon size={18} style={styles.pointsIcon} />
           <Text style={styles.pointsText}>{points}</Text>
         </TouchableOpacity>

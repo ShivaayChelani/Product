@@ -317,7 +317,19 @@ export default function CollaborationsDashboardScreen() {
             onChangeText={setSearchQuery}
           />
         </View>
-        <TouchableOpacity style={styles.filterBtn}>
+        <TouchableOpacity
+          style={styles.filterBtn}
+          onPress={() =>
+            Alert.alert('Filter Collaborations', `Current: ${creatorFilter === 'all' ? 'All' : creatorFilter.replace('_', ' ')}`, [
+              { text: 'All', onPress: () => setCreatorFilter('all') },
+              { text: 'New Requests', onPress: () => setCreatorFilter('pending') },
+              { text: 'Accepted', onPress: () => setCreatorFilter('accepted') },
+              { text: 'In Progress', onPress: () => setCreatorFilter('in_progress') },
+              { text: 'Completed', onPress: () => setCreatorFilter('completed') },
+              { text: 'Cancel', style: 'cancel' },
+            ])
+          }
+        >
           <Icon name="options-outline" size={20} color={COLORS.textMain} />
         </TouchableOpacity>
       </View>

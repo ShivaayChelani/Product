@@ -271,7 +271,7 @@ describe('Home strip wiring', () => {
   it('uses a compact horizontal carousel instead of a oversized featured card', () => {
     const strip = read('features/events/HomeEventsStrip.tsx');
     expect(strip).toMatch(/horizontal/);
-    expect(strip).toMatch(/layout=\"strip\"/);
+    expect(strip).toMatch(/layout="strip"/);
     expect(strip).not.toMatch(/featuredCard/);
     expect(strip).not.toMatch(/Explore live event/);
   });
@@ -281,7 +281,7 @@ describe('Home strip wiring', () => {
     expect(strip).toMatch(/if \(!events\.length\) \{/);
     expect(strip).toMatch(/ScrollView\s*\n\s*horizontal/);
     expect(strip).toMatch(/events\.map\(\(event\) => \(/);
-    expect(strip).toMatch(/layout=\"strip\"/);
+    expect(strip).toMatch(/layout="strip"/);
   });
 
   it('hands Home a real approved eligible event through the fallback chain', () => {

@@ -95,6 +95,8 @@ function makeRouteCacheKey(
  * @param profile - Travel profile: 'driving', 'walking', or 'cycling'
  * @returns RouteResult with road distance, ETA, and GeoJSON geometry, or null on failure
  */
+const OSRM_TIMEOUT_MS = 6000;
+
 export async function getOSRMRoute(
   originLat: number,
   originLng: number,
@@ -128,7 +130,6 @@ export async function getOSRMRoute(
   );
   const cached = routeCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { expiresAt: _exp, ...result } = cached;
     console.info('[OSRM] route result', {
       httpStatus: 'cached',
@@ -150,8 +151,12 @@ export async function getOSRMRoute(
     coords +
     '?overview=full&geometries=geojson&steps=true';
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OSRM_TIMEOUT_MS);
+
   try {
     const res = await fetch(url, {
+      signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) {
@@ -244,6 +249,8 @@ export async function getOSRMRoute(
       reason: 'request_failed',
     });
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -11,6 +11,7 @@ import DataTable from "@/components/DataTable";
 import type { Column } from "@/components/DataTable";
 import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import PromptDialog from "@/components/PromptDialog";
 import PageHeader from "@/components/ui/PageHeader";
 import Drawer from "@/components/ui/Drawer";
 import EmptyState from "@/components/ui/EmptyState";
@@ -43,6 +44,24 @@ export default function CreatorsPage() {
     variant: "primary" | "danger";
     action: () => Promise<void>;
   }>({ open: false, title: "", message: "", variant: "primary", action: async () => {} });
+
+  const [promptDialog, setPromptDialog] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    label: string;
+    confirmLabel: string;
+    variant: "primary" | "danger";
+    onConfirm: (reason: string) => Promise<void>;
+  }>({
+    open: false,
+    title: "",
+    message: "",
+    label: "Reason",
+    confirmLabel: "Submit",
+    variant: "danger",
+    onConfirm: async () => {},
+  });
 
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchInput), 400);
@@ -91,10 +110,6 @@ export default function CreatorsPage() {
     const isApprove = status === "APPROVED";
     const isChangesRequested = status === "CHANGES_REQUESTED";
     const needsReason = status === "REJECTED" || isChangesRequested;
-    const reason = needsReason
-      ? window.prompt(isChangesRequested ? "Describe the changes required:" : "Provide a rejection reason:")
-      : undefined;
-    if (needsReason && !reason?.trim()) return;
 
     const titles: Record<string, string> = {
       APPROVED: "Approve Creator",
@@ -104,26 +119,44 @@ export default function CreatorsPage() {
       PAUSED: "Pause Creator",
     };
 
+    const runVerify = async (reason?: string) => {
+      setActionLoading(id);
+      try {
+        await verifyCreator(id, status, reason?.trim());
+        notify("success", `Creator ${status.toLowerCase().replace(/_/g, " ")}`);
+        void fetchApplications();
+        if (detailCreator?.id === id) setDetailCreator(null);
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "Failed to update creator");
+      } finally {
+        setActionLoading(null);
+      }
+    };
+
+    if (needsReason) {
+      setPromptDialog({
+        open: true,
+        title: titles[status] || "Update Creator",
+        message: isChangesRequested ? "Describe the changes required." : "Provide a rejection reason.",
+        label: isChangesRequested ? "Changes required" : "Rejection reason",
+        confirmLabel: isChangesRequested ? "Request Changes" : "Reject",
+        variant: status === "REJECTED" ? "danger" : "primary",
+        onConfirm: async (reason) => {
+          setPromptDialog((p) => ({ ...p, open: false }));
+          await runVerify(reason);
+        },
+      });
+      return;
+    }
+
     setConfirmDialog({
       open: true,
       title: titles[status] || "Update Creator",
       message: isApprove
         ? "Approve this creator on the same user account?"
         : `Set creator status to ${status}?`,
-      variant: status === "REJECTED" || status === "SUSPENDED" ? "danger" : "primary",
-      action: async () => {
-        setActionLoading(id);
-        try {
-          await verifyCreator(id, status, reason?.trim());
-          notify("success", `Creator ${status.toLowerCase().replace(/_/g, " ")}`);
-          void fetchApplications();
-          if (detailCreator?.id === id) setDetailCreator(null);
-        } catch (err) {
-          notify("error", err instanceof Error ? err.message : "Failed to update creator");
-        } finally {
-          setActionLoading(null);
-        }
-      },
+      variant: status === "SUSPENDED" ? "danger" : "primary",
+      action: () => runVerify(),
     });
   }, [detailCreator?.id, fetchApplications, notify]);
 
@@ -313,6 +346,18 @@ export default function CreatorsPage() {
           setConfirmDialog((p) => ({ ...p, open: false }));
         }}
         onCancel={() => setConfirmDialog((p) => ({ ...p, open: false }))}
+      />
+
+      <PromptDialog
+        open={promptDialog.open}
+        title={promptDialog.title}
+        message={promptDialog.message}
+        label={promptDialog.label}
+        confirmLabel={promptDialog.confirmLabel}
+        variant={promptDialog.variant}
+        multiline
+        onConfirm={promptDialog.onConfirm}
+        onCancel={() => setPromptDialog((p) => ({ ...p, open: false }))}
       />
 
       <Drawer open={!!detailCreator} onClose={() => setDetailCreator(null)} title={detailCreator ? `@${detailCreator.username}` : "Creator"} width="max-w-xl">

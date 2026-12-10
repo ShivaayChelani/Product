@@ -1,3 +1,5 @@
+import { getBaseReelId } from '../../components/reels/reelFeedPagination';
+
 export type ReelLikeSnapshot = {
   id: string;
   likes?: number;
@@ -14,8 +16,9 @@ export function applyReelLikeResult<T extends ReelLikeSnapshot>(
   reelId: string,
   result: ReelLikeResult,
 ): T[] {
+  const targetBase = getBaseReelId(reelId);
   return reels.map(r => {
-    if (r.id !== reelId) return r;
+    if (getBaseReelId(r.id) !== targetBase) return r;
     const current = Math.max(0, r.likes ?? 0);
     return {
       ...r,
@@ -30,10 +33,14 @@ export function mergeLikedIds(
   reelId: string,
   isLiked: boolean,
 ): string[] {
+  const baseId = getBaseReelId(reelId);
   if (isLiked) {
-    return likedIds.includes(reelId) ? likedIds : [...likedIds, reelId];
+    const set = new Set(likedIds);
+    set.add(baseId);
+    set.add(reelId);
+    return Array.from(set);
   }
-  return likedIds.filter(id => id !== reelId);
+  return likedIds.filter(id => id !== reelId && getBaseReelId(id) !== baseId);
 }
 
 export function isReelCurrentlyLiked(
@@ -41,5 +48,6 @@ export function isReelCurrentlyLiked(
   likedIds: string[],
   reelIsLiked?: boolean,
 ): boolean {
-  return likedIds.includes(reelId) || !!reelIsLiked;
+  const baseId = getBaseReelId(reelId);
+  return likedIds.includes(reelId) || likedIds.includes(baseId) || !!reelIsLiked;
 }

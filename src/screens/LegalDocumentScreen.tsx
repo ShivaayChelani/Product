@@ -99,7 +99,7 @@ export default function LegalDocumentScreen({ type, fallbackTitle, onBack }: Leg
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: theme.warning + '18', borderRadius: Pal.borderRadius.lg, padding: Pal.spacing[3], marginBottom: Pal.spacing[4] }}>
               <Text style={{ fontSize: 14 }}>📡</Text>
               <Text style={{ flex: 1, fontFamily: Pal.typography.fontFamily.medium, fontSize: 12, color: theme.text }}>
-                Showing a saved offline copy{cachedAt ? ` from ${formatDate(new Date(cachedAt).toISOString())}` : ''}. Connect to the internet for the latest version.
+                Showing a saved offline copy{cachedAt && Number.isFinite(new Date(cachedAt).getTime()) ? ` from ${formatDate(new Date(cachedAt).toISOString())}` : ''}. Connect to the internet for the latest version.
               </Text>
             </View>
           )}

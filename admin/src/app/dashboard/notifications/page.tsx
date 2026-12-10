@@ -187,7 +187,19 @@ export default function NotificationsPage() {
     setLoading(true); setError(""); setSuccess("");
     try {
       let variables: Record<string, string> = {};
-      try { variables = JSON.parse(sendForm.templateVars || "{}"); } catch { /* keep defaults */ }
+      if (sendForm.templateVars?.trim()) {
+        try {
+          const parsed = JSON.parse(sendForm.templateVars);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            setError("Template variables must be a JSON object (e.g. {\"name\":\"John\"}).");
+            return;
+          }
+          variables = parsed as Record<string, string>;
+        } catch {
+          setError("Invalid JSON in template variables. Please fix before sending.");
+          return;
+        }
+      }
       await sendFromTemplate({
         templateId: sendForm.templateId,
         target: sendForm.templateTarget,

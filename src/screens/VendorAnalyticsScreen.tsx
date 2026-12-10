@@ -511,8 +511,8 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
                     value: compact(summary.usedOffers || 92),
                     trend: redeemTrend,
                     icon: 'gift-outline' as const,
-                    iconBg: '#FCEAF1',
-                    iconColor: '#E07A9A',
+                    iconBg: '#F8F0E1',
+                    iconColor: '#B7791F',
                   },
                   {
                     key: 'pointsRedeemed',

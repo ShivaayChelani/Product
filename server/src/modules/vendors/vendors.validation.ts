@@ -32,8 +32,7 @@ export const registerVendorSchema = z.object({
   showNavigation: z.boolean().default(true),
   // Set when the user has already been warned that applying will retire their Content Creator role.
   confirmSwitch: z.boolean().optional(),
-  // Ignore frontend-only fields
-  verificationStatus: z.any().optional(),
+  // Optional client KYC/owner submission fields (explicitly handled or discarded server-side; never status)
   ownerName: z.string().optional(),
   ownerIdType: z.string().optional(),
   ownerIdNumber: z.string().optional(),
@@ -41,7 +40,7 @@ export const registerVendorSchema = z.object({
   businessProofNumber: z.string().optional(),
   ownerProofUri: z.string().optional(),
   businessProofUri: z.string().optional(),
-}).refine(data => data.businessType || data.category, {
+}).strict().refine(data => data.businessType || data.category, {
   message: 'businessType or category is required',
   path: ['businessType'],
 });
@@ -71,12 +70,12 @@ export const updateVendorSchema = z.object({
   showOffers: z.boolean().optional(),
   showReels: z.boolean().optional(),
   showNavigation: z.boolean().optional(),
-});
+}).strict();
 
 export const verifyVendorSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED', 'PAUSED']),
   rejectionReason: z.string().max(500).optional(),
-}).superRefine((data, ctx) => {
+}).strict().superRefine((data, ctx) => {
   if ((data.status === 'REJECTED' || data.status === 'CHANGES_REQUESTED') && !data.rejectionReason?.trim()) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -92,7 +91,7 @@ export const adminUpdateVendorSchema = z.object({
   address: z.string().min(1).max(500).optional(),
   city: z.string().min(1).max(100).optional(),
   state: z.string().min(1).max(100).optional(),
-});
+}).strict();
 
 /** Accept legacy seed values (PERCENTAGE / FLAT / OTHER) and normalize. */
 const discountTypeSchema = z.preprocess((val) => {
@@ -124,7 +123,7 @@ export const createOfferSchema = z.object({
   category: z.string().max(100).optional(),
   imageUrl: optionalUrl,
   maxRedemptions: z.number().int().min(1).optional(),
-}).superRefine((data, ctx) => {
+}).strict().superRefine((data, ctx) => {
   if (data.discountType !== 'freebie' && data.discountValue < 1) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -150,7 +149,7 @@ export const updateOfferSchema = z.object({
   imageUrl: optionalUrl,
   maxRedemptions: z.number().int().min(1).optional(),
   isActive: z.boolean().optional(),
-}).superRefine((data, ctx) => {
+}).strict().superRefine((data, ctx) => {
   if (
     data.discountValue !== undefined &&
     data.discountType !== undefined &&
@@ -167,43 +166,48 @@ export const updateOfferSchema = z.object({
 
 export const approveOfferSchema = z.object({
   isFeatured: z.boolean().optional(),
-});
+}).strict();
 
 export const rejectOfferSchema = z.object({
   rejectionReason: z.string().min(1, 'Rejection reason is required').max(500),
-});
+}).strict();
 
 export const adminFeatureOfferSchema = z.object({
   isFeatured: z.boolean(),
-});
+}).strict();
 
 export const adminModerateOfferSchema = z.object({
   reason: z.string().min(1).max(500),
   action: z.enum(['disable', 'remove']).default('disable'),
-});
+}).strict();
+
+export const adminDisableOfferSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+  action: z.enum(['disable', 'remove']).optional(),
+}).strict();
 
 export const createVendorReelSchema = z.object({
   videoUrl: z.string().url('Valid video URL is required'),
   thumbnail: z.string().url().optional(),
   title: z.string().max(200).optional(),
   description: z.string().max(1000).optional(),
-});
+}).strict();
 
 export const updateVendorReelSchema = z.object({
   thumbnail: z.string().url().optional(),
   title: z.string().max(200).optional(),
   description: z.string().max(1000).optional(),
-});
+}).strict();
 
 export const vendorReelArchiveSchema = z.object({
   archived: z.boolean(),
-});
+}).strict();
 
 export const vendorReviewSchema = z.object({
   rating: z.coerce.number().int().min(1).max(5),
   content: z.string().trim().min(1, 'Review text is required').max(5000),
   photos: z.array(z.string().url()).optional().default([]),
-});
+}).strict();
 
 export type RegisterVendorInput = z.infer<typeof registerVendorSchema>;
 export type UpdateVendorInput = z.infer<typeof updateVendorSchema>;

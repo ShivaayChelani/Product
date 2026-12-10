@@ -27,8 +27,8 @@ export const createPlanSchema = z.object({
     amountPaise: z.number().int().min(0),
     currency: z.string().length(3).default('INR'),
     isActive: z.boolean().optional(),
-  })).min(1),
-});
+  }).strict()).min(1),
+}).strict();
 
 export const updatePlanSchema = createPlanSchema.partial().omit({ prices: true }).extend({
   prices: z.array(z.object({
@@ -36,18 +36,22 @@ export const updatePlanSchema = createPlanSchema.partial().omit({ prices: true }
     amountPaise: z.number().int().min(0),
     currency: z.string().length(3).default('INR'),
     isActive: z.boolean().optional(),
-  })).optional(),
-});
+  }).strict()).optional(),
+}).strict();
+
+export const setPlanStatusSchema = z.object({
+  status: planStatusSchema,
+}).strict();
 
 export const sortPlansSchema = z.object({
   orderedIds: z.array(z.string().min(1)).min(1),
-});
+}).strict();
 
 export const createRazorpayOrderSchema = z.object({
   planId: z.string().min(1),
   period: planPeriodSchema,
   couponCode: z.string().optional(),
-});
+}).strict();
 
 export const verifyRazorpayPaymentSchema = z.object({
   razorpayOrderId: z.string().min(1),
@@ -55,7 +59,7 @@ export const verifyRazorpayPaymentSchema = z.object({
   razorpaySignature: z.string().min(1),
   planId: z.string().min(1),
   period: planPeriodSchema,
-});
+}).strict();
 
 export const verifyIapSchema = z.object({
   platform: z.enum(['android', 'ios']),
@@ -64,7 +68,7 @@ export const verifyIapSchema = z.object({
   transactionId: z.string().optional(),
   planId: z.string().min(1),
   period: planPeriodSchema,
-});
+}).strict();
 
 export const createCouponSchema = z.object({
   code: z.string().min(3).max(40).transform((c) => c.toUpperCase()),
@@ -80,7 +84,7 @@ export const createCouponSchema = z.object({
   isActive: z.boolean().optional(),
   vendorId: z.string().optional().nullable(),
   recipientEmail: z.string().email().or(z.literal('')).optional().nullable(),
-});
+}).strict();
 
 export const updateAdConfigSchema = z.object({
   adsEnabled: z.boolean().optional(),
@@ -99,18 +103,23 @@ export const updateAdConfigSchema = z.object({
   enabledCountries: z.array(z.string()).optional(),
   enabledAppVersions: z.array(z.string()).optional(),
   metadata: z.record(z.any()).optional().nullable(),
-});
+}).strict();
+
+export const claimRewardedAdSchema = z.object({
+  eventId: z.string().trim().min(1).max(200),
+  platform: z.enum(['android', 'ios']).optional(),
+}).strict();
 
 export const createVendorDocumentSchema = z.object({
   type: z.enum(['GST', 'PAN', 'BUSINESS_LICENSE', 'SHOP_PHOTO', 'OWNER_ID', 'BANK_DETAILS', 'OTHER']),
   fileUrl: z.string().url(),
   fileName: z.string().max(255).optional().nullable(),
-});
+}).strict();
 
 export const reviewVendorDocumentSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED', 'CHANGES_REQUESTED']),
   rejectionReason: z.string().max(1000).optional().nullable(),
-});
+}).strict();
 
 export const GRANT_DURATION_MONTHS = [1, 3, 6, 12] as const;
 
@@ -123,8 +132,46 @@ export const adminGrantSubscriptionSchema = z.object({
   ),
   reason: z.string().trim().max(1000).optional(),
   confirmReplace: z.boolean().optional(),
-});
+}).strict();
 
 export const adminGrantContextQuerySchema = z.object({
   userId: z.string().min(1),
 });
+
+export const updatePalPointsPartnerConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  defaultPointsRequired: z.number().int().min(1).max(1000000).optional(),
+  defaultMaxDiscountPct: z.number().int().min(1).max(100).optional(),
+  diamondPlanSlug: z.string().trim().min(1).max(80).optional(),
+}).strict();
+
+export const updateVendorPalPointsPartnerSchema = z.object({
+  vendorEnabled: z.boolean().optional(),
+  pointsRequired: z.number().int().min(1).max(1000000).optional(),
+  maxDiscountPct: z.number().int().min(1).max(100).optional(),
+  terms: z.string().trim().max(1000).optional(),
+}).strict();
+
+export const upsertVendorPalPointsPartnerOfferSchema = z.object({
+  id: z.string().trim().min(1).optional(),
+  title: z.string().trim().min(1).max(200),
+  discountPct: z.number().int().min(1).max(100),
+  minSpend: z.number().min(0).optional(),
+  maxRedemption: z.number().int().min(1).optional(),
+  pointsRequired: z.number().int().min(1).max(1000000),
+  dailyLimit: z.number().int().min(1).optional(),
+  monthlyLimit: z.number().int().min(1).optional(),
+  validFrom: z.coerce.date().optional(),
+  validUntil: z.coerce.date().optional(),
+  terms: z.string().trim().max(1000).optional(),
+  vendorOfferId: z.string().trim().min(1).optional(),
+}).strict();
+
+export const redeemPalPointsPartnerOfferSchema = z.object({
+  partnerOfferId: z.string().trim().min(1),
+  vendorCode: z.string().trim().max(64).optional(),
+}).strict();
+
+export const adminEnablePalPointsPartnerSchema = z.object({
+  enabled: z.boolean(),
+}).strict();
