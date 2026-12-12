@@ -526,33 +526,19 @@ export function buildDayAreas(pool: ClusterPlace[], days: number): Zone[] {
   for (const zone of natural) {
     const overfull = zone.places.length > ONE_DAY_PLACE_BUDGET;
     const sprawling = zone.diameterKm > COMPACT_OUTING_DIAMETER_KM;
-    if ((overfull && sprawling) || (days > 1 && zone.places.length >= 3 && natural.filter(usable).length < days)) {
+    // Split sprawling city-wide clusters across days, but keep compact single-attraction
+    // gorges/complexes (<= 3.5 km diameter, like Bhedaghat) together on one outing.
+    if ((overfull && sprawling) || (days > 1 && zone.places.length >= 3 && zone.diameterKm > 3.5 && natural.filter(usable).length < days)) {
       const tight = buildZones(zone.places, TIGHT_ZONE_SHAPE, targetPerDay);
       if (tight.length > 1) {
         areas.push(...tight);
       } else {
-        const microShape: ZoneShape = { hubRadiusKm: 1.8, joinRadiusKm: 0.9, maxDiameterKm: 2.8 };
-        const micro = buildZones(zone.places, microShape, targetPerDay);
-        areas.push(...micro);
+        const subShape: ZoneShape = { hubRadiusKm: 2.5, joinRadiusKm: 1.5, maxDiameterKm: 3.5 };
+        areas.push(...buildZones(zone.places, subShape, targetPerDay));
       }
     } else {
       areas.push(zone);
     }
-  }
-
-  // If still fewer usable areas than requested days, split any area with >= 3 places
-  if (areas.filter(usable).length < days && days > 1 && pool.length >= days) {
-    const refined: Zone[] = [];
-    for (const z of areas) {
-      if (z.places.length >= 3 && refined.length + (areas.length - 1) < days) {
-        const microShape: ZoneShape = { hubRadiusKm: 1.5, joinRadiusKm: 0.8, maxDiameterKm: 2.2 };
-        const sub = buildZones(z.places, microShape, targetPerDay);
-        refined.push(...sub);
-      } else {
-        refined.push(z);
-      }
-    }
-    return refined;
   }
 
   return areas;
@@ -1448,10 +1434,11 @@ export function planZoneItinerary(
 
     // Close today's area only.
     usedAreaIds.add(best.zone.id);
-    // Close today's area only. Leftovers from this area are preserved whenever
-    // there are more days remaining in the trip, so the traveler never gets empty days.
+    // Close today's area only. On rich metro catalogs (>= 3x days stops), preserve
+    // leftovers so later days stay balanced; on compact catalogs, close the area cleanly
+    // instead of dragging the same excursion across 3+ days.
     const droppedNames: string[] = [];
-    const mustPreserveLeftovers = remainingDays > 1;
+    const mustPreserveLeftovers = remainingDays > 1 && pool.length >= Math.max(10, options.days * 3);
     if (!mustPreserveLeftovers) {
       for (const p of best.zone.places) {
         if (usedIds.has(p.id) || p.isPinned) continue;

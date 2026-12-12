@@ -1447,7 +1447,22 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
 
     for (let i = 0; i < params.days; i++) {
       if (dayBuckets[i].length === 0 && unassigned.length > 0) {
-        const anchor = unassigned[0];
+        // Prefer an anchor that does not repeat an already-covered compact cluster (>= 2 stops within 5 km).
+        const anchorIdx = unassigned.findIndex((cand) => {
+          const nearDays = dayBuckets.filter(
+            (b) => b.length > 0 && b.some((s) => haversineKm(cand.latitude, cand.longitude, s.latitude, s.longitude) <= 5),
+          ).length;
+          return nearDays === 0;
+        });
+        const allowCompactRepeat = unassigned.findIndex((cand) => {
+          const nearDays = dayBuckets.filter(
+            (b) => b.length > 0 && b.some((s) => haversineKm(cand.latitude, cand.longitude, s.latitude, s.longitude) <= 5),
+          ).length;
+          return nearDays < 2;
+        });
+        const chosenIdx = anchorIdx >= 0 ? anchorIdx : allowCompactRepeat;
+        if (chosenIdx < 0) continue;
+        const anchor = unassigned[chosenIdx];
         const remainingEmpty = dayBuckets.slice(i).filter((b) => b.length === 0).length;
         const countToTake = Math.min(
           paceConfig.stopsPerDay,
