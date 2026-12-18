@@ -215,18 +215,27 @@ describe('Monetization / Payment Integration', () => {
       createdIds.transactions.push(res.body.data.transactionId);
     });
 
-    it('ignores client-supplied amountPaise and uses the database price', async () => {
+    it('rejects client-supplied amountPaise and uses database price for valid orders', async () => {
       mockRazorpayOrder({ amount: 39900, currency: 'INR' });
 
-      const res = await request(app)
+      const tamperedRes = await request(app)
         .post('/api/v1/monetization/razorpay/order')
         .set('Authorization', `Bearer ${vendorToken}`)
         .send({ planId: vendorPlanId, period: 'MONTHLY', amountPaise: 1 });
 
-      expect(res.status).toBe(201);
-      expect(res.body.data.amountPaise).toBe(39900);
+      expect(tamperedRes.status).toBe(400);
+      expect(tamperedRes.body.success).toBe(false);
+      expect(mockOrdersCreate).not.toHaveBeenCalled();
+
+      const validRes = await request(app)
+        .post('/api/v1/monetization/razorpay/order')
+        .set('Authorization', `Bearer ${vendorToken}`)
+        .send({ planId: vendorPlanId, period: 'MONTHLY' });
+
+      expect(validRes.status).toBe(201);
+      expect(validRes.body.data.amountPaise).toBe(39900);
       expect(mockOrdersCreate).toHaveBeenCalledWith(expect.objectContaining({ amount: 39900 }));
-      createdIds.transactions.push(res.body.data.transactionId);
+      createdIds.transactions.push(validRes.body.data.transactionId);
     });
 
     it('rejects invalid plan ID', async () => {
