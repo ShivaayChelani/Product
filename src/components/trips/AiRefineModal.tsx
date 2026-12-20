@@ -15,6 +15,8 @@ interface AiRefineModalProps {
   paddingBottom?: number;
 }
 
+const DEFAULT_AVOID: AvoidOption[] = [];
+
 export const AiRefineModal = ({
   visible,
   onClose,
@@ -22,26 +24,29 @@ export const AiRefineModal = ({
   onRefine,
   initialPace = 'BALANCED',
   initialBudget = 'MEDIUM',
-  initialAvoid = [],
+  initialAvoid = DEFAULT_AVOID,
   initialNotes = '',
   paddingBottom = 0,
 }: AiRefineModalProps) => {
   const [pace, setPace] = useState<TravelPace>(initialPace);
   const [budget, setBudget] = useState<BudgetTier>(initialBudget);
   const [avoid, setAvoid] = useState<AvoidOption[]>(initialAvoid);
-  const [notes, setNotes] = useState(initialNotes);
+  const [notes, setNotes] = useState<string>(initialNotes);
 
   const [isRendered, setIsRendered] = useState(visible);
 
   const translateY = useRef(new Animated.Value(Dimensions.get('window').height)).current;
   const opacity = useRef(new Animated.Value(0)).current;
+  const initialValuesRef = useRef({ initialPace, initialBudget, initialAvoid, initialNotes });
+  initialValuesRef.current = { initialPace, initialBudget, initialAvoid, initialNotes };
 
   useEffect(() => {
     if (visible) {
-      setPace(initialPace);
-      setBudget(initialBudget);
-      setAvoid(initialAvoid);
-      setNotes(initialNotes);
+      const init = initialValuesRef.current;
+      setPace(init.initialPace);
+      setBudget(init.initialBudget);
+      setAvoid(init.initialAvoid);
+      setNotes(init.initialNotes);
       setIsRendered(true);
       Animated.parallel([
         Animated.timing(translateY, {
@@ -71,7 +76,7 @@ export const AiRefineModal = ({
         setIsRendered(false);
       });
     }
-  }, [visible]);
+  }, [visible, translateY, opacity]);
 
   if (!isRendered) return null;
 

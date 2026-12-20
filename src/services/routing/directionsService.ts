@@ -1,5 +1,6 @@
 import { API_CONFIG } from '../../config/api';
 import { getOSRMRoute, type RouteResult } from './osrmService';
+import { calibrateOsrmDrivingSeconds } from '../location/travelTime';
 
 const DIRECTIONS_TIMEOUT_MS = 5000;
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -16,12 +17,13 @@ function makeCacheKey(
   originLng: number,
   destLat: number,
   destLng: number,
+  mode: 'driving' | 'walking' = 'driving',
 ): string {
-  return `${roundCoord(originLat).toFixed(4)},${roundCoord(originLng).toFixed(4)}|${roundCoord(destLat).toFixed(4)},${roundCoord(destLng).toFixed(4)}`;
+  return `${mode}|${roundCoord(originLat).toFixed(4)},${roundCoord(originLng).toFixed(4)}|${roundCoord(destLat).toFixed(4)},${roundCoord(destLng).toFixed(4)}`;
 }
 
 /**
- * Calls PalSafar backend POST /routing/directions (Google Routes TRAFFIC_AWARE).
+ * Calls PalSafar backend POST /routing/directions (Google Routes).
  * Normalizes geometry from [lat, lng] to GeoJSON [lng, lat] to match RouteResult.
  */
 export async function getBackendDirectionsRoute(
@@ -29,6 +31,7 @@ export async function getBackendDirectionsRoute(
   originLng: number,
   destLat: number,
   destLng: number,
+  mode: 'driving' | 'walking' = 'driving',
 ): Promise<RouteResult | null> {
   if (
     !Number.isFinite(originLat) ||
@@ -45,7 +48,7 @@ export async function getBackendDirectionsRoute(
     return null;
   }
 
-  const cacheKey = makeCacheKey(originLat, originLng, destLat, destLng);
+  const cacheKey = makeCacheKey(originLat, originLng, destLat, destLng, mode);
   const cached = directionsCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     const { expiresAt: _exp, ...route } = cached;
@@ -71,6 +74,7 @@ export async function getBackendDirectionsRoute(
         originLng,
         destinationLat: destLat,
         destinationLng: destLng,
+        mode,
       }),
     });
     if (!res.ok) return null;
@@ -119,8 +123,9 @@ export async function getBackendDirectionsRoute(
               [originLng, originLat],
               [destLng, destLat],
             ],
-      profile: 'driving',
+      profile: mode,
       source: 'routing',
+      provider: payload?.provider === 'osrm' ? 'osrm' : 'google',
     };
 
     directionsCache.set(cacheKey, {
@@ -151,7 +156,16 @@ export async function getTrafficAwareDrivingRoute(
     destLng,
   );
   if (trafficRoute) return trafficRoute;
-  return getOSRMRoute(originLat, originLng, destLat, destLng, 'driving');
+  const osrmRoute = await getOSRMRoute(originLat, originLng, destLat, destLng, 'driving');
+  if (!osrmRoute) return null;
+  return {
+    ...osrmRoute,
+    durationSeconds: calibrateOsrmDrivingSeconds(
+      osrmRoute.distanceMeters,
+      osrmRoute.durationSeconds,
+    ),
+    provider: 'osrm',
+  };
 }
 
 export function clearDirectionsCache(): void {

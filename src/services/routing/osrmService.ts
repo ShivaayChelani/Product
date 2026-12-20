@@ -32,10 +32,17 @@ export type RouteResult = {
   profile: TravelProfile;
   /** Always 'routing' when routing succeeded. */
   source: 'routing';
+  /** Underlying routing provider. */
+  provider?: 'google' | 'osrm';
 };
 
 /** OSRM base URL — configure via environment variable VITE_ROUTING_BASE_URL */
 const DEFAULT_ROUTING_BASE_URL = 'https://router.project-osrm.org';
+const MIRROR_ROUTING_URLS: Record<TravelProfile, string> = {
+  driving: 'https://routing.openstreetmap.de/routed-car',
+  walking: 'https://routing.openstreetmap.de/routed-foot',
+  cycling: 'https://routing.openstreetmap.de/routed-bike',
+};
 let routingBaseUrl: string = DEFAULT_ROUTING_BASE_URL;
 
 /** Set the OSRM routing base URL (e.g. self-hosted deployment). */
@@ -95,56 +102,19 @@ function makeRouteCacheKey(
  * @param profile - Travel profile: 'driving', 'walking', or 'cycling'
  * @returns RouteResult with road distance, ETA, and GeoJSON geometry, or null on failure
  */
-const OSRM_TIMEOUT_MS = 6000;
+const OSRM_TIMEOUT_MS = 4500;
 
-export async function getOSRMRoute(
+async function fetchSingleOsrmHost(
+  baseUrl: string,
   originLat: number,
   originLng: number,
   destLat: number,
   destLng: number,
-  profile: TravelProfile = 'driving',
+  profile: TravelProfile,
 ): Promise<RouteResult | null> {
-  // Validate coordinates defensively
-  if (
-    !Number.isFinite(originLat) ||
-    !Number.isFinite(originLng) ||
-    !Number.isFinite(destLat) ||
-    !Number.isFinite(destLng)
-  ) {
-    return null;
-  }
-  // Skip trivially same location
-  if (
-    Math.abs(originLat - destLat) < 1e-6 &&
-    Math.abs(originLng - destLng) < 1e-6
-  ) {
-    return null;
-  }
-
-  const cacheKey = makeRouteCacheKey(
-    originLat,
-    originLng,
-    destLat,
-    destLng,
-    profile,
-  );
-  const cached = routeCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    const { expiresAt: _exp, ...result } = cached;
-    console.info('[OSRM] route result', {
-      httpStatus: 'cached',
-      success: true,
-      geometryPointCount: result.geometry.length,
-      distanceMeters: result.distanceMeters,
-      durationSeconds: result.durationSeconds,
-    });
-    return result as RouteResult;
-  }
-
-  // OSRM API format: /route/v1/{profile}/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson&steps=true
   const coords = `${originLng},${originLat};${destLng},${destLat}`;
   const url =
-    routingBaseUrl +
+    baseUrl +
     '/route/v1/' +
     profile +
     '/' +
@@ -157,7 +127,10 @@ export async function getOSRMRoute(
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'PalSafar/1.0',
+      },
     });
     if (!res.ok) {
       console.info('[OSRM] route result', {
@@ -239,8 +212,6 @@ export async function getOSRMRoute(
       durationSeconds,
     });
 
-    // Cache with short TTL — retry routing sooner if conditions change
-    routeCache.set(cacheKey, { ...result, expiresAt: Date.now() + CACHE_TTL_MS });
     return result;
   } catch {
     console.info('[OSRM] route result', {
@@ -252,6 +223,65 @@ export async function getOSRMRoute(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function getOSRMRoute(
+  originLat: number,
+  originLng: number,
+  destLat: number,
+  destLng: number,
+  profile: TravelProfile = 'driving',
+): Promise<RouteResult | null> {
+  // Validate coordinates defensively
+  if (
+    !Number.isFinite(originLat) ||
+    !Number.isFinite(originLng) ||
+    !Number.isFinite(destLat) ||
+    !Number.isFinite(destLng)
+  ) {
+    return null;
+  }
+  // Skip trivially same location
+  if (
+    Math.abs(originLat - destLat) < 1e-6 &&
+    Math.abs(originLng - destLng) < 1e-6
+  ) {
+    return null;
+  }
+
+  const cacheKey = makeRouteCacheKey(
+    originLat,
+    originLng,
+    destLat,
+    destLng,
+    profile,
+  );
+  const cached = routeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    const { expiresAt: _exp, ...result } = cached;
+    console.info('[OSRM] route result', {
+      httpStatus: 'cached',
+      success: true,
+      geometryPointCount: result.geometry.length,
+      distanceMeters: result.distanceMeters,
+      durationSeconds: result.durationSeconds,
+    });
+    return result as RouteResult;
+  }
+
+  const hosts =
+    routingBaseUrl === DEFAULT_ROUTING_BASE_URL
+      ? [routingBaseUrl, MIRROR_ROUTING_URLS[profile]]
+      : [routingBaseUrl];
+
+  for (const host of hosts) {
+    const result = await fetchSingleOsrmHost(host, originLat, originLng, destLat, destLng, profile);
+    if (result) {
+      routeCache.set(cacheKey, { ...result, expiresAt: Date.now() + CACHE_TTL_MS });
+      return result;
+    }
+  }
+  return null;
 }
 
 /**

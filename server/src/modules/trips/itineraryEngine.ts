@@ -13,6 +13,7 @@ import { env } from '../../config/env';
 import { logger } from '../../config/logger';
 import { assignDaysByClusterValue, absoluteMinTier, minAllowedTier, priorityTier, visitMinutes, type ClusterPlace } from './itineraryCluster';
 import { placePassesBudgetFilter } from './budgetFilter';
+import { fetchRouteDirectionsWithFallback } from '../routing/directions.service';
 
 
 /**
@@ -180,7 +181,6 @@ export const INTEREST_CATEGORY_MAP: Record<string, string[]> = {
 const NON_FAMILY_FRIENDLY_KEYWORDS = ['bar', 'pub', 'nightclub', 'nightlife', 'casino'];
 
 const DEFAULT_SPEED_KMH = 30;
-const TRANSPORT_COST_PER_KM = 8;
 
 function averageSpeedKmh(transportation?: string[]): number {
   if (!transportation?.length) return DEFAULT_SPEED_KMH;
@@ -195,26 +195,30 @@ function averageSpeedKmh(transportation?: string[]): number {
 
 /**
  * Realistic urban stop-to-stop transition time from straight-line Haversine km.
- * Accounts for city road detour (~1.35x vs straight line), city traffic speed
- * (~20 km/h inside cities), and real exit/parking/entry walk buffer, rounded
- * cleanly to practical 5-minute increments (e.g. 2.6 km -> 20 min, 0.9 km -> 15 min).
+ * - Short walkable hops (< 0.8 km) and WALKING mode use pedestrian pace (~4.5 km/h
+ *   with 1.25x street detour) so 200 m -> ~3 min instead of an artificial 10-min car buffer.
+ * - Longer motorized city legs account for road detour (~1.35x), urban speed
+ *   (~20 km/h inside cities), and parking/entry walk buffer.
  */
 export function estimateLegTransitionMinutes(distanceKm: number, transportation?: string[]): number {
-  if (!Number.isFinite(distanceKm) || distanceKm <= 0) return 5;
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0) return 3;
   const modes = (transportation || []).map((t) => t.toUpperCase());
+
+  // Walkable hops (< 0.8 km) or explicit WALKING mode: no fake parking buffer or 10-min floor.
+  if (modes.includes('WALKING') || distanceKm < 0.8) {
+    const walkKm = distanceKm * 1.25;
+    const rawWalk = (walkKm / 4.5) * 60;
+    return Math.max(2, Math.round(rawWalk));
+  }
 
   let roadFactor = 1.35;
   let speedKmh = distanceKm <= 6 ? 20 : 26;
-  let bufferMins = distanceKm < 0.3 ? 5 : 8;
+  let bufferMins = 6;
 
-  if (modes.includes('WALKING')) {
-    roadFactor = 1.25;
-    speedKmh = 4.5;
-    bufferMins = 4;
-  } else if (modes.includes('BIKE')) {
+  if (modes.includes('BIKE')) {
     roadFactor = 1.3;
     speedKmh = distanceKm <= 6 ? 18 : 24;
-    bufferMins = 6;
+    bufferMins = 4;
   } else if (modes.includes('TRAIN') || modes.includes('FLIGHT')) {
     roadFactor = 1.35;
     speedKmh = distanceKm <= 6 ? 20 : 32;
@@ -223,8 +227,129 @@ export function estimateLegTransitionMinutes(distanceKm: number, transportation?
 
   const roadKm = distanceKm * roadFactor;
   const raw = (roadKm / speedKmh) * 60 + bufferMins;
-  const minFloor = distanceKm < 0.25 ? 5 : 10;
-  return Math.max(minFloor, Math.ceil(raw / 5) * 5);
+  const minFloor = modes.includes('BIKE') ? 8 : 10;
+  return Math.max(minFloor, Math.round(raw));
+}
+
+function timeStrToMinutes(time?: string | null): number | null {
+  if (!time || typeof time !== 'string') return null;
+  const m = time.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+  return hh * 60 + mm;
+}
+
+function legMinutesFromRoute(distanceKm: number, durationSeconds: number, isWalking: boolean): number {
+  const baseMins = Math.max(1, Math.round(durationSeconds / 60));
+  if (isWalking || distanceKm < 0.8) return Math.max(2, baseMins);
+  // Modest pull-in/gate buffer for motorized driving legs >= 0.8 km
+  const parkBuffer = baseMins >= 5 ? 3 : 2;
+  return Math.max(4, baseMins + parkBuffer);
+}
+
+/**
+ * Enrich the winning itinerary's stop-to-stop distances and times with real road/walking
+ * directions (Google Routes -> OSRM), keeping start/end times and reason text coherent.
+ * Skipped automatically in test environments so unit/integration tests stay deterministic.
+ */
+async function enrichStopsWithRealRoutes(
+  result: EngineResult,
+  placeById: Map<string, CandidatePlace>,
+  transportation?: string[],
+): Promise<void> {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') return;
+  if (!result.stops.length) return;
+
+  const modes = (transportation || []).map((t) => t.toUpperCase());
+  const byDay = new Map<number, EngineStop[]>();
+  for (const s of result.stops) {
+    const arr = byDay.get(s.dayNumber) || [];
+    arr.push(s);
+    byDay.set(s.dayNumber, arr);
+  }
+
+  // Resolve all consecutive day-internal legs in parallel (bounded count per trip)
+  const legRequests: Array<{
+    key: string;
+    promise: Promise<{ distanceMeters: number; durationSeconds: number } | null>;
+    isWalking: boolean;
+  }> = [];
+
+  for (const dayStops of byDay.values()) {
+    dayStops.sort((a, b) => a.order - b.order);
+    for (let i = 1; i < dayStops.length; i++) {
+      const prevPlace = placeById.get(dayStops[i - 1].placeId);
+      const currPlace = placeById.get(dayStops[i].placeId);
+      if (!prevPlace || !currPlace) continue;
+      const straightKm = haversineKm(prevPlace.latitude, prevPlace.longitude, currPlace.latitude, currPlace.longitude);
+      const isWalking = modes.includes('WALKING') || straightKm < 0.8;
+      const key = `${dayStops[i - 1].dayNumber}:${dayStops[i - 1].placeId}->${dayStops[i].placeId}`;
+      legRequests.push({
+        key,
+        isWalking,
+        promise: fetchRouteDirectionsWithFallback(
+          { lat: prevPlace.latitude, lng: prevPlace.longitude },
+          { lat: currPlace.latitude, lng: currPlace.longitude },
+          { mode: isWalking ? 'walking' : 'driving', geometry: false, timeoutMs: 2500 },
+        ),
+      });
+    }
+  }
+
+  if (!legRequests.length) return;
+  const resolved = await Promise.all(
+    legRequests.map(async (item) => ({
+      key: item.key,
+      isWalking: item.isWalking,
+      route: await item.promise,
+    })),
+  );
+  const routeByKey = new Map(resolved.map((r) => [r.key, r]));
+
+  let totalDistanceKm = 0;
+  for (const dayStops of byDay.values()) {
+    for (let i = 1; i < dayStops.length; i++) {
+      const prevStop = dayStops[i - 1];
+      const currStop = dayStops[i];
+      const key = `${prevStop.dayNumber}:${prevStop.placeId}->${currStop.placeId}`;
+      const leg = routeByKey.get(key);
+      if (!leg?.route) {
+        totalDistanceKm += currStop.distanceFromPrev ?? 0;
+        continue;
+      }
+
+      const routeKm = Math.round((leg.route.distanceMeters / 1000) * 100) / 100;
+      const routeMins = legMinutesFromRoute(routeKm, leg.route.durationSeconds, leg.isWalking);
+      currStop.distanceFromPrev = routeKm;
+      totalDistanceKm += routeKm;
+
+      // Sync transition gap when non-pinned & not an intentional lunch/hours shift
+      const prevEnd = timeStrToMinutes(prevStop.endTime);
+      const currStart = timeStrToMinutes(currStop.startTime);
+      const dur = Math.max(20, currStop.duration || 60);
+      if (!currStop.isPinned && prevEnd != null && currStart != null) {
+        const existingGap = currStart - prevEnd;
+        const looksLikeLunchOrHoursWait = existingGap >= 38;
+        if (!looksLikeLunchOrHoursWait) {
+          const nextStart = prevEnd + routeMins;
+          currStop.startTime = minutesToTimeStr(nextStart);
+          currStop.endTime = minutesToTimeStr(nextStart + dur);
+          currStop.timeSlot = minutesToTimeSlot(nextStart);
+        }
+      }
+
+      if (currStop.reason) {
+        currStop.reason = currStop.reason.replace(
+          /^\d+(?:\.\d+)?\s*km\s*\(~\d+\s*min\)\s*from\s+/i,
+          `${routeKm.toFixed(1)} km (~${routeMins} min) from `,
+        );
+      }
+    }
+  }
+
+  result.totalDistanceKm = Math.round(totalDistanceKm * 10) / 10;
 }
 
 /**
@@ -1640,10 +1765,30 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
     dayInfo.push({ dayNumber, theme, foodStops: [], nearbyVendors: [] });
   }
 
-    // ---- P0: traveler-multiplied cost model + budget constraint ----
-    // Entry fees in ticketPrice are per-person; transport is per vehicle.
-    const groupEntryFees = totalEntryFees * travelerCount;
-    const attemptEstimatedBudget = Math.round(groupEntryFees + totalDistanceKm * TRANSPORT_COST_PER_KM);
+    // ---- P0: traveler-multiplied cost model + realistic tier-aware trip estimate ----
+    const groupEntryFees = Math.round(totalEntryFees * travelerCount);
+    const activeDayCount = new Set(stops.map((s) => s.dayNumber)).size;
+    const isWalkingMode = (params.transportation || []).some((m) => m.toUpperCase() === 'WALKING')
+      && !(params.transportation || []).some((m) => ['CAR', 'BIKE', 'TRAIN', 'FLIGHT'].includes(m.toUpperCase()));
+    const perPersonPerDayCap = budgetCap ? budgetCap / (Math.max(1, params.days) * travelerCount) : null;
+    const effectiveTier: 'LOW' | 'MEDIUM' | 'HIGH' =
+      params.budgetTier === 'LOW' || (perPersonPerDayCap != null && perPersonPerDayCap < 1500)
+        ? 'LOW'
+        : params.budgetTier === 'HIGH' || (perPersonPerDayCap != null && perPersonPerDayCap > 3500)
+          ? 'HIGH'
+          : 'MEDIUM';
+    const foodRate = effectiveTier === 'LOW' ? 500 : effectiveTier === 'HIGH' ? 1500 : 800;
+    const stayRate = effectiveTier === 'LOW' ? 1200 : effectiveTier === 'HIGH' ? 6000 : 2500;
+    const transportRatePerKm = effectiveTier === 'LOW' ? 10 : effectiveTier === 'HIGH' ? 16 : 12;
+    const dailyTransportMin = effectiveTier === 'LOW' ? 250 : effectiveTier === 'HIGH' ? 700 : 400;
+    const transportCost = isWalkingMode || activeDayCount === 0
+      ? 0
+      : Math.max(activeDayCount * dailyTransportMin, Math.round(totalDistanceKm * transportRatePerKm));
+    const foodCost = activeDayCount * travelerCount * foodRate;
+    const nights = activeDayCount === 0 ? 0 : Math.max(0, params.days - 1);
+    const rooms = travelerCount <= 2 ? 1 : Math.ceil(travelerCount / 2);
+    const stayCost = nights * rooms * stayRate;
+    const attemptEstimatedBudget = Math.round(groupEntryFees + transportCost + foodCost + stayCost);
     const attemptMaxDetour = maxRouteDetourForStops(stops, byId);
     const attemptOverBudget = budgetCap ? Math.max(0, attemptEstimatedBudget - budgetCap) : 0;
 
@@ -1704,6 +1849,8 @@ export async function generateItineraryPlan(params: EngineParams): Promise<Engin
         note: '',
         warnings: finalWarnings,
       };
+  const placeLookup = new Map(scoredCandidates.map((p) => [p.id, p]));
+  await enrichStopsWithRealRoutes(result, placeLookup, params.transportation);
   result.note = finalWarnings[0]
     || `${result.stops.length} stops across ${params.days} day${params.days > 1 ? 's' : ''}, optimized for a ${params.pace.toLowerCase().replace('_', ' ')} pace.`;
 

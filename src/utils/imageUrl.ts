@@ -14,8 +14,12 @@ export const APP_IMAGE_HEADERS = {
  */
 export function normalizeImageUrl(url?: string | null): string | undefined {
   if (!url || typeof url !== 'string') return undefined;
-  const trimmed = url.trim();
+  let trimmed = url.trim();
   if (!trimmed) return undefined;
+
+  if (trimmed.startsWith('//')) {
+    trimmed = `https:${trimmed}`;
+  }
 
   for (const deadPattern of DEAD_IMAGE_URL_PATTERNS) {
     if (trimmed.includes(deadPattern)) {

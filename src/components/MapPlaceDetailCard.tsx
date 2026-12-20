@@ -108,7 +108,6 @@ export default function MapPlaceDetailCard({
   const translateY = useRef(new Animated.Value(0)).current;
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const [isFavorite, setIsFavorite] = useState(false);
 
   const { effectivePosition, hasPermission, requestFreshPosition } = useLocationContext();
   const travelOrigin =
@@ -129,7 +128,7 @@ export default function MapPlaceDetailCard({
     if (!hasPermission) return;
     const acc = effectivePosition?.accuracy ?? 0;
     const ageMs = effectivePosition?.timestamp != null ? Date.now() - effectivePosition.timestamp : Infinity;
-    if (!effectivePosition || ageMs > 30_000 || (acc > 0 && acc > 80)) {
+    if (!effectivePosition || ageMs > 15_000 || (acc > 0 && acc > 80)) {
       void requestFreshPosition();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

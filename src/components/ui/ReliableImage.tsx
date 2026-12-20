@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -20,6 +20,20 @@ import {
   APP_IMAGE_HEADERS,
 } from '../../utils/imageUrl';
 
+const SESSION_LOADED_IMAGE_URIS = new Set<string>();
+const MAX_SESSION_CACHE_ENTRIES = 500;
+const LOADING_SAFETY_TIMEOUT_MS = 12000;
+
+function rememberLoadedUri(uri: string) {
+  if (SESSION_LOADED_IMAGE_URIS.size >= MAX_SESSION_CACHE_ENTRIES) {
+    const first = SESSION_LOADED_IMAGE_URIS.values().next().value;
+    if (first !== undefined) {
+      SESSION_LOADED_IMAGE_URIS.delete(first);
+    }
+  }
+  SESSION_LOADED_IMAGE_URIS.add(uri);
+}
+
 export type ReliableImageProps = {
   sourceUri?: string | null;
   candidateUris?: (string | null | undefined)[];
@@ -38,6 +52,7 @@ export type ReliableImageProps = {
   onError?: () => void;
   onAddPhotoPress?: () => void;
   showAddPhotoFallback?: boolean;
+  addPhotoPaddingBottom?: number;
 };
 
 export const ReliableImage: React.FC<ReliableImageProps> = ({
@@ -58,46 +73,109 @@ export const ReliableImage: React.FC<ReliableImageProps> = ({
   onError,
   onAddPhotoPress,
   showAddPhotoFallback = true,
+  addPhotoPaddingBottom = 0,
 }) => {
-  // Collect all potential image candidate URLs in order
+  // Stabilize inputs by primitive value so parent array re-allocations don't re-trigger loading
+  const normalizedSource = useMemo(() => normalizeImageUrl(sourceUri), [sourceUri]);
+  const candidateInputKey = useMemo(
+    () =>
+      (candidateUris ?? [])
+        .map((c) => normalizeImageUrl(c))
+        .filter((v): v is string => Boolean(v))
+        .join('\n'),
+    [candidateUris],
+  );
+
   const resolvedCandidates = useMemo(() => {
     const list: string[] = [];
-    if (sourceUri) {
-      const norm = normalizeImageUrl(sourceUri);
-      if (norm) list.push(norm);
-    }
-    if (candidateUris && candidateUris.length > 0) {
-      for (const cand of candidateUris) {
-        if (!cand) continue;
-        const norm = normalizeImageUrl(cand);
+    if (normalizedSource) list.push(normalizedSource);
+    if (candidateInputKey) {
+      for (const norm of candidateInputKey.split('\n')) {
         if (norm && !list.includes(norm)) {
           list.push(norm);
         }
       }
     }
     return list;
-  }, [sourceUri, candidateUris]);
+  }, [normalizedSource, candidateInputKey]);
+
+  const candidatesKey = resolvedCandidates.join('\n');
+  const prevCandidatesKeyRef = useRef<string>(candidatesKey);
+  const loadedUriSetRef = useRef<Set<string>>(new Set());
+  const attemptFailedUriRef = useRef<string | null>(null);
+
+  const initialFirstUri = resolvedCandidates[0];
+  const initialAlreadyLoaded = Boolean(
+    initialFirstUri && SESSION_LOADED_IMAGE_URIS.has(initialFirstUri),
+  );
 
   const [candidateIndex, setCandidateIndex] = useState(0);
-  const [isLoading, setIsLoading] = useState(resolvedCandidates.length > 0);
+  const [isLoading, setIsLoading] = useState(
+    resolvedCandidates.length > 0 && !initialAlreadyLoaded,
+  );
   const [hasExhaustedCandidates, setHasExhaustedCandidates] = useState(
     resolvedCandidates.length === 0,
   );
 
-  // Reset state if candidates change
+  // Reset state only when the actual resolved URL list string changes
   useEffect(() => {
+    if (prevCandidatesKeyRef.current === candidatesKey) {
+      return;
+    }
+    prevCandidatesKeyRef.current = candidatesKey;
+    const firstUri = resolvedCandidates[0];
+    const alreadyLoaded = Boolean(
+      firstUri &&
+        (loadedUriSetRef.current.has(firstUri) || SESSION_LOADED_IMAGE_URIS.has(firstUri)),
+    );
+    attemptFailedUriRef.current = null;
     setCandidateIndex(0);
-    setIsLoading(resolvedCandidates.length > 0);
     setHasExhaustedCandidates(resolvedCandidates.length === 0);
-  }, [resolvedCandidates]);
+    setIsLoading(resolvedCandidates.length > 0 && !alreadyLoaded);
+  }, [candidatesKey, resolvedCandidates]);
+
+  const currentRemoteUri =
+    !hasExhaustedCandidates && resolvedCandidates.length > 0
+      ? resolvedCandidates[candidateIndex]
+      : null;
+
+  // Safety guard so a stalled socket or missed native callback never leaves a frozen spinner
+  useEffect(() => {
+    if (!isLoading || !currentRemoteUri) return;
+    const timer = setTimeout(() => {
+      setIsLoading(false);
+    }, LOADING_SAFETY_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [isLoading, currentRemoteUri]);
+
+  const handleLoadStart = useCallback(() => {
+    attemptFailedUriRef.current = null;
+  }, []);
 
   const handleLoadSuccess = useCallback(() => {
+    if (currentRemoteUri) {
+      loadedUriSetRef.current.add(currentRemoteUri);
+      rememberLoadedUri(currentRemoteUri);
+    }
     setIsLoading(false);
     onLoad?.();
-  }, [onLoad]);
+  }, [currentRemoteUri, onLoad]);
+
+  const handleLoadEnd = useCallback(() => {
+    if (currentRemoteUri && attemptFailedUriRef.current !== currentRemoteUri) {
+      loadedUriSetRef.current.add(currentRemoteUri);
+      rememberLoadedUri(currentRemoteUri);
+      setIsLoading(false);
+    }
+  }, [currentRemoteUri]);
 
   const handleLoadError = useCallback(() => {
     const failedUrl = resolvedCandidates[candidateIndex];
+    attemptFailedUriRef.current = failedUrl ?? null;
+    if (failedUrl) {
+      loadedUriSetRef.current.delete(failedUrl);
+      SESSION_LOADED_IMAGE_URIS.delete(failedUrl);
+    }
     if (__DEV__) {
       console.warn(
         `[ReliableImage] Failed loading image for ${entityType} ID: ${entityId || 'unknown'}. URL: ${failedUrl || 'empty'}`,
@@ -116,10 +194,13 @@ export const ReliableImage: React.FC<ReliableImageProps> = ({
     }
   }, [candidateIndex, resolvedCandidates, entityId, entityType, onError]);
 
-  const currentRemoteUri =
-    !hasExhaustedCandidates && resolvedCandidates.length > 0
-      ? resolvedCandidates[candidateIndex]
-      : null;
+  const imageSource = useMemo(() => {
+    if (!currentRemoteUri) return null;
+    return {
+      ...sizedImageSource(currentRemoteUri, width, height),
+      headers: APP_IMAGE_HEADERS,
+    };
+  }, [currentRemoteUri, width, height]);
 
   const fallback = useMemo(() => {
     if (fallbackAsset) return fallbackAsset;
@@ -128,19 +209,26 @@ export const ReliableImage: React.FC<ReliableImageProps> = ({
 
   return (
     <View style={[styles.container, containerStyle]}>
-      {currentRemoteUri ? (
+      {imageSource ? (
         <Image
-          source={{
-            ...sizedImageSource(currentRemoteUri, width, height),
-            headers: APP_IMAGE_HEADERS,
-          }}
+          source={imageSource}
           style={[styles.image, style]}
           resizeMode={resizeMode}
+          onLoadStart={handleLoadStart}
           onLoad={handleLoadSuccess}
+          onLoadEnd={handleLoadEnd}
           onError={handleLoadError}
         />
       ) : entityType === 'place' && !fallbackAsset && showAddPhotoFallback !== false ? (
-        <View style={[styles.addPhotoWrap, style]}>
+        <View
+          style={[
+            styles.addPhotoWrap,
+            style,
+            addPhotoPaddingBottom > 0
+              ? { paddingBottom: 10 + addPhotoPaddingBottom }
+              : undefined,
+          ]}
+        >
           <Image
             source={require('../../assets/upload_place.png')}
             style={styles.addPhotoAsset}
@@ -179,7 +267,7 @@ export const ReliableImage: React.FC<ReliableImageProps> = ({
       )}
 
       {isLoading && (
-        <View style={styles.loadingOverlay}>
+        <View style={styles.loadingOverlay} pointerEvents="none">
           <ActivityIndicator size="small" color="#FFFFFF" />
         </View>
       )}

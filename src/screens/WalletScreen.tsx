@@ -26,6 +26,7 @@ import {
   WalletTransaction,
   rewardsApi,
   pointRulesApi,
+  vendorsApi,
 } from "../services/api";
 import { DEV_FLAGS } from "../config/devFlags";
 import { navigateToVendorReviewMap } from "../navigation/vendorReviewFlow";
@@ -932,6 +933,7 @@ export default function WalletScreen({
                   style={styles.redeemBtn}
                   onPress={() => {
                     if (String(offer.id).length > 8) {
+                      vendorsApi.recordOfferClick(offer.id).catch(() => {});
                       navigation.navigate("VendorOfferDetail", { offerId: offer.id });
                     } else if (onNavigateToRewards) {
                       onNavigateToRewards();

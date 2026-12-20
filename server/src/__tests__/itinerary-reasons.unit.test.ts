@@ -65,7 +65,12 @@ describe('buildReason (deterministic copy quality)', () => {
     expect(reason).toBe('Lake.');
   });
 
-  it('estimates realistic urban stop-to-stop transit times with detour & buffer', () => {
+  it('estimates realistic urban stop-to-stop transit times without inflating short walks', () => {
+    // Short walkable hops must never be padded to a 10-min car parking buffer
+    expect(estimateLegTransitionMinutes(0.2, ['CAR'])).toBeLessThanOrEqual(4);
+    expect(estimateLegTransitionMinutes(0.2, ['WALKING'])).toBeLessThanOrEqual(4);
+    expect(estimateLegTransitionMinutes(0.26, ['CAR'])).toBeLessThanOrEqual(5);
+    expect(estimateLegTransitionMinutes(0.26, ['WALKING'])).toBeLessThanOrEqual(5);
     // 2.6 km across city traffic + parking/entry buffer cannot be 5 mins
     expect(estimateLegTransitionMinutes(2.6, ['CAR'])).toBeGreaterThanOrEqual(15);
     expect(estimateLegTransitionMinutes(0.93, ['CAR'])).toBeGreaterThanOrEqual(10);

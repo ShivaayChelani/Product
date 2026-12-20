@@ -244,11 +244,14 @@ export const createEventSchema = z
         message: 'End date cannot be before the start date.',
       });
     }
-    if (data.startTime && data.endTime && data.endTime < data.startTime) {
+    const normStart = normalizeEventTime(data.startTime);
+    const normEnd = normalizeEventTime(data.endTime);
+    const isSameDay = !end || (start !== null && end.getTime() === start.getTime());
+    if (isSameDay && normStart && normEnd && normEnd <= normStart) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['endTime'],
-        message: 'End time cannot be before the start time.',
+        message: 'End time must be after the start time.',
       });
     }
   });

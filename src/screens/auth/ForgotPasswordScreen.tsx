@@ -94,7 +94,7 @@ export default function ForgotPasswordScreen({ onBack, onResetPassword }: Forgot
       else { setError('Invalid or expired verification code'); }
     } catch { setError('Failed to reset password. Please check the code.'); }
     finally { setLoading(false); }
-  }, [email, code, resetSessionToken, password]);
+  }, [email, resetSessionToken, password]);
 
   if (step === 'success') {
     return (

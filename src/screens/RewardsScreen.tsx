@@ -13,7 +13,6 @@ import { rewardsApi, VendorOfferItem, NearbyReward } from '../services/api';
 import { UserProfile } from '../types';
 import { useUserContext } from '../context/UserContext';
 import HomeSidebar from '../components/HomeSidebar';
-import { loadSavedOfferIds, toggleSavedOfferId } from '../utils/savedOffers';
 
 import { RewardsHeader } from '../components/rewards/RewardsHeader';
 import { HeroBanner } from '../components/rewards/HeroBanner';
@@ -45,22 +44,12 @@ export default function RewardsScreen({
   const scrollRef = useRef<ScrollView>(null);
   
   const [offers, setOffers] = useState<NearbyReward[]>([]);
-  const [savedIds, setSavedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [category, setCategory] = useState('all');
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { onLogout } = useUserContext();
-
-  useEffect(() => {
-    void loadSavedOfferIds().then(setSavedIds);
-  }, []);
-
-  const handleToggleSave = useCallback(async (id: string) => {
-    const next = await toggleSavedOfferId(id);
-    setSavedIds(next);
-  }, []);
 
   const fetchOffers = useCallback(async (cat: string) => {
     try {
@@ -124,8 +113,6 @@ export default function RewardsScreen({
               key={offer.id} 
               offer={offer} 
               onPress={onSelectOffer}
-              onToggleSave={handleToggleSave}
-              isSaved={savedIds.includes(offer.id)}
             />
           ))}
         </ScrollView>

@@ -1,5 +1,4 @@
 import { prisma } from '../../config/database';
-import { Prisma } from '@prisma/client';
 
 const TABLE_REGISTRY: Record<string, string> = {
   'users': 'user',
@@ -233,7 +232,7 @@ export const databaseExplorerService = {
         take: limit,
         skip,
         orderBy: { id: 'desc' } // Assuming 'id' exists. If not, Prisma might throw, but most tables have it.
-      }).catch(async (e: any) => {
+      }).catch(async (_e: any) => {
          // Fallback if 'id' doesn't exist for sorting
          return await modelDelegate.findMany({
             where: whereClause,

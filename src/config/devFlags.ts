@@ -25,5 +25,5 @@ export const DEV_FLAGS = {
    */
   LOCAL_API_HOST: '192.168.1.9',
   /** When true (dev only), always show onboarding after splash so you can re-test the flow. */
-  FORCE_SHOW_ONBOARDING: true,
+  FORCE_SHOW_ONBOARDING: false,
 };

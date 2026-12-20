@@ -7,6 +7,7 @@ import {
   isPublicVendorOfferEligible,
   publicVendorOffersWhere,
   remainingRedemptionCount,
+  vendorUserLiveSubscriptionsSelect,
 } from './offer-eligibility';
 import { getPublicVendorMapWhere } from '../vendors/vendor-public-visibility';
 
@@ -221,13 +222,18 @@ export const rewardsService = {
             status: true,
             subscriptionStatus: true,
             suspendedAt: true,
+            user: vendorUserLiveSubscriptionsSelect(now),
           },
         },
       },
       orderBy,
     });
 
-    let eligible = filterEligiblePublicOffers(rows, now);
+    let eligible = filterEligiblePublicOffers(rows, now).map((row) => {
+      if (!row.vendor) return row;
+      const { user: _user, ...vendor } = row.vendor;
+      return { ...row, vendor };
+    });
 
     const lat = query.lat != null ? parseFloat(query.lat) : NaN;
     const lng = query.lng != null ? parseFloat(query.lng) : NaN;
@@ -282,6 +288,7 @@ export const rewardsService = {
             showContact: true,
             showWebsite: true,
             showNavigation: true,
+            user: vendorUserLiveSubscriptionsSelect(now),
           },
         },
       },

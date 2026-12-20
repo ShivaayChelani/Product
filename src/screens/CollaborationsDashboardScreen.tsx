@@ -8,18 +8,15 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
-  Linking,
-  Platform,
   ScrollView,
   TextInput,
   Image,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useQuery } from '@tanstack/react-query';
 import { collaborationsApi, type CollaborationItem } from '../services/api/collaborations';
-import { useUserContext } from '../context/UserContext';
 import { useBottomSafePadding } from '../design/responsive';
 import {
   getUnreadBadgeCount,
@@ -62,9 +59,6 @@ function unwrapCollabs(payload: unknown): CollaborationItem[] {
 
 export default function CollaborationsDashboardScreen() {
   const navigation = useNavigation<any>();
-  const route = useRoute<any>();
-  const { user } = useUserContext();
-  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const contentPadBottom = useBottomSafePadding(100);
 
@@ -88,7 +82,7 @@ export default function CollaborationsDashboardScreen() {
     },
   });
 
-  const items = data ?? [];
+  const items = useMemo(() => data ?? [], [data]);
 
   const pendingCount = items.filter(i => i.status === 'PENDING').length;
   const activeCount = items.filter(i => ['IN_PROGRESS', 'REVISION_REQUESTED', 'REEL_UPLOADED', 'ACCEPTED'].includes(i.status)).length;
@@ -118,7 +112,7 @@ export default function CollaborationsDashboardScreen() {
       );
     }
     
-    res = res.sort((a, b) => {
+    res = [...res].sort((a, b) => {
       const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       if (sortOption === 'recent') return dateB - dateA;

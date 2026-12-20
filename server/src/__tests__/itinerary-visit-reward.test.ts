@@ -15,7 +15,6 @@ describe('Itinerary visit -> PalPoints reward audit', () => {
   let userToken: string;
   let otherUserToken: string;
   let userId: string;
-  let otherUserId: string;
   const city = 'RewardItinVille';
   const createdPlaceIds: string[] = [];
 
@@ -41,7 +40,6 @@ describe('Itinerary visit -> PalPoints reward audit', () => {
     const other = await prisma.user.findFirst({ where: { email: 'streetstory@palsafar.com' } });
     if (!me || !other) throw new Error('Seeded test users missing');
     userId = me.id;
-    otherUserId = other.id;
 
     // Remove stale fixtures from interrupted runs.
     await prisma.place.deleteMany({ where: { city } });

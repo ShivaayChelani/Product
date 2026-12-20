@@ -56,21 +56,23 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
     let notificationCleanup: (() => void) | null = null;
 
     (async () => {
-      // Firebase Analytics test
-      try {
-        await analytics().logEvent('palsafar_analytics_test', {
-          source: 'app_start',
-          app_version: '1.1.4',
-        });
+      // Firebase Analytics dev check
+      if (__DEV__) {
+        try {
+          await analytics().logEvent('palsafar_analytics_test', {
+            source: 'app_start',
+            app_version: '1.1.4',
+          });
 
-        console.log(
-          '[Firebase Analytics] Test event logged successfully'
-        );
-      } catch (err) {
-        console.warn(
-          '[Firebase Analytics] Test event failed:',
-          err
-        );
+          console.log(
+            '[Firebase Analytics] Test event logged successfully'
+          );
+        } catch (err) {
+          console.warn(
+            '[Firebase Analytics] Test event failed:',
+            err
+          );
+        }
       }
 
       try {

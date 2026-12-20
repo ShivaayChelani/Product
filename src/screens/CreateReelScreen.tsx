@@ -462,7 +462,7 @@ export default function CreateReelScreen({
       submitLockRef.current = false;
       setUploading(false);
     }
-  }, [videoUri, caption, spotId, vendorId, locationName, selectedTags, isDraftEdit, isPublishedEdit, editorMode, editReel, onBack, videoMime, videoFileName, queryClient]);
+  }, [videoUri, caption, spotId, vendorId, locationName, selectedTags, isDraftEdit, isPublishedEdit, editorMode, editReel, onBack, queryClient]);
 
   if (!canUpload) {
     return (

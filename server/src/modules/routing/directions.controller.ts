@@ -3,15 +3,15 @@ import { ApiError } from '../../shared/utils/ApiError';
 import { catchAsync } from '../../shared/utils/catchAsync';
 import { sendSuccess } from '../../shared/utils/response';
 import { DirectionsBody } from './directions.validation';
-import { fetchGoogleRouteDirections } from './directions.service';
+import { fetchRouteDirectionsWithFallback } from './directions.service';
 
 export const directionsController = {
   driving: catchAsync(async (req: Request, res: Response) => {
-    const { originLat, originLng, destinationLat, destinationLng } = req.body as DirectionsBody;
-    const result = await fetchGoogleRouteDirections(
+    const { originLat, originLng, destinationLat, destinationLng, mode } = req.body as DirectionsBody;
+    const result = await fetchRouteDirectionsWithFallback(
       { lat: originLat, lng: originLng },
       { lat: destinationLat, lng: destinationLng },
-      { geometry: true },
+      { geometry: true, mode },
     );
     if (!result) {
       throw new ApiError(
@@ -19,6 +19,6 @@ export const directionsController = {
         'Directions service is temporarily unavailable. Please try again later.',
       );
     }
-    sendSuccess(res, { ...result, provider: 'osrm' });
+    sendSuccess(res, { ...result, provider: result.provider ?? 'google' });
   }),
 };

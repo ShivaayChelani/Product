@@ -24,6 +24,19 @@ import {
 import { hasValidImageUrl, APP_IMAGE_HEADERS } from '../../utils/imageUrl';
 import { useUserContext } from '../../context/UserContext';
 import { ReliableImage } from '../ui/ReliableImage';
+import { getEstimatedTravelTime } from '../../services/location/travelTime';
+import { haversineDistanceKm } from '../../services/location/distance';
+import {
+  buildCoherentDayStops,
+  estimateTransitMinutes,
+  formatTime12h,
+  legMinutesFromRoute,
+  legRouteKey,
+  parseTimeMinutes,
+  resolveLegMode,
+  stopLatLng,
+  type RoutedLegEstimate,
+} from '../../utils/tripTiming';
 
 const HERO_FALLBACK_IMAGE = require('../../assets/trip-screen-cover.png');
 
@@ -93,97 +106,6 @@ function formatDuration(minutes?: number | null) {
     return m ? `${h}h ${m}m` : `${h} hr`;
   }
   return `${minutes} mins`;
-}
-
-/** "09:30" (24h HH:MM from the engine) -> minutes of day, or null. */
-function parseTimeMinutes(time?: string | null): number | null {
-  if (!time || !/^\d{1,2}:\d{2}$/.test(time)) return null;
-  const [hStr, mStr] = time.split(':');
-  const h = parseInt(hStr, 10);
-  const m = parseInt(mStr, 10);
-  if (Number.isNaN(h) || Number.isNaN(m)) return null;
-  return h * 60 + m;
-}
-
-/** "09:30" (24h HH:MM from the engine) -> "9:30 AM". Returns '' for invalid input. */
-function formatTime12h(time?: string | null) {
-  const mins = parseTimeMinutes(time);
-  if (mins === null) return '';
-  const h = Math.floor(mins / 60);
-  const m = String(mins % 60).padStart(2, '0');
-  const period = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${m} ${period}`;
-}
-
-function minutesToTime24h(mins: number): string {
-  const clamped = ((mins % 1440) + 1440) % 1440;
-  const h = Math.floor(clamped / 60);
-  const m = clamped % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-/** Realistic city stop-to-stop transition estimate (road detour + city traffic + parking/entry buffer). */
-function estimateTransitMinutes(distanceKm?: number | null, transportation?: string[]): number | null {
-  if (distanceKm == null || !Number.isFinite(distanceKm) || distanceKm <= 0) return null;
-  const modes = (transportation || []).map((t) => t.toUpperCase());
-  let roadFactor = 1.35;
-  let speedKmh = distanceKm <= 6 ? 20 : 26;
-  let bufferMins = distanceKm < 0.3 ? 5 : 8;
-  if (modes.includes('WALKING')) {
-    roadFactor = 1.25;
-    speedKmh = 4.5;
-    bufferMins = 4;
-  } else if (modes.includes('BIKE')) {
-    roadFactor = 1.3;
-    speedKmh = distanceKm <= 6 ? 18 : 24;
-    bufferMins = 6;
-  } else if (modes.includes('TRAIN') || modes.includes('FLIGHT')) {
-    roadFactor = 1.35;
-    speedKmh = distanceKm <= 6 ? 20 : 32;
-    bufferMins = 10;
-  }
-  const raw = ((distanceKm * roadFactor) / speedKmh) * 60 + bufferMins;
-  const minFloor = distanceKm < 0.25 ? 5 : 10;
-  return Math.max(minFloor, Math.ceil(raw / 5) * 5);
-}
-
-/** Ensure displayed stop times never show physically impossible short hops (e.g. 5 min for 2.6 km). */
-function buildCoherentDayStops(stops: TripPlanStop[], transportation?: string[]): TripPlanStop[] {
-  if (stops.length <= 1) return stops;
-  const result: TripPlanStop[] = [stops[0]];
-  let cumulativeShift = 0;
-
-  for (let i = 1; i < stops.length; i++) {
-    const prevAdjusted = result[i - 1];
-    const curr = stops[i];
-    const prevRawEnd = parseTimeMinutes(stops[i - 1]?.endTime);
-    const currRawStart = parseTimeMinutes(curr.startTime);
-    const currRawEnd = parseTimeMinutes(curr.endTime);
-
-    if (prevRawEnd === null || currRawStart === null) {
-      result.push(curr);
-      continue;
-    }
-
-    const prevAdjEnd = parseTimeMinutes(prevAdjusted?.endTime) ?? (prevRawEnd + cumulativeShift);
-    const minTransit = estimateTransitMinutes(curr.distanceFromPrev, transportation) ?? 10;
-    const rawGap = Math.max(0, currRawStart - prevRawEnd);
-    const desiredStart = prevAdjEnd + Math.max(rawGap, minTransit);
-    const shiftedStart = desiredStart;
-    cumulativeShift = shiftedStart - currRawStart;
-    const visitDur =
-      currRawEnd !== null && currRawEnd > currRawStart
-        ? currRawEnd - currRawStart
-        : Math.max(30, curr.duration || 60);
-
-    result.push({
-      ...curr,
-      startTime: minutesToTime24h(shiftedStart),
-      endTime: minutesToTime24h(shiftedStart + visitDur),
-    });
-  }
-  return result;
 }
 
 function periodLabelFromTime(time?: string | null): string {
@@ -288,9 +210,59 @@ export default function TripItineraryView({
   const days = useMemo(() => normalizeTripDays(trip.tripDays), [trip.tripDays]);
   const currentDayData = days[currentDay];
   const rawStops = useMemo(() => currentDayData?.stops || [], [currentDayData?.stops]);
+  const [routedLegsByKey, setRoutedLegsByKey] = React.useState<Record<string, RoutedLegEstimate>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    if (rawStops.length <= 1) {
+      setRoutedLegsByKey({});
+      return;
+    }
+
+    const resolveLegs = async () => {
+      const entries = await Promise.all(
+        rawStops.slice(1).map(async (curr, idx) => {
+          const prev = rawStops[idx];
+          const from = stopLatLng(prev);
+          const to = stopLatLng(curr);
+          if (!from || !to) return null;
+
+          const straightKm = haversineDistanceKm(
+            from.latitude,
+            from.longitude,
+            to.latitude,
+            to.longitude,
+          );
+          const mode = resolveLegMode(straightKm, trip.transportation);
+          const route = await getEstimatedTravelTime({ origin: from, destination: to, mode });
+          if (!route || !Number.isFinite(route.distanceMeters)) return null;
+
+          const distanceKm = Math.round((route.distanceMeters / 1000) * 100) / 100;
+          const durationMins = legMinutesFromRoute(distanceKm, route.durationSeconds, mode);
+          return [
+            legRouteKey(prev, curr),
+            { distanceKm, durationMins, mode, source: route.source } satisfies RoutedLegEstimate,
+          ] as const;
+        }),
+      );
+
+      if (cancelled) return;
+      const next: Record<string, RoutedLegEstimate> = {};
+      for (const entry of entries) {
+        if (entry) next[entry[0]] = entry[1];
+      }
+      setRoutedLegsByKey(next);
+    };
+
+    void resolveLegs();
+    return () => {
+      cancelled = true;
+    };
+  }, [rawStops, trip.transportation]);
+
   const stops = useMemo(
-    () => buildCoherentDayStops(rawStops, trip.transportation),
-    [rawStops, trip.transportation],
+    () => buildCoherentDayStops(rawStops, trip.transportation, routedLegsByKey),
+    [rawStops, trip.transportation, routedLegsByKey],
   );
   const palPointsSummary = useMemo(
     () => computeTripPalPoints({ ...trip, tripDays: days }),
@@ -317,10 +289,10 @@ export default function TripItineraryView({
     setHeroImageFailed(false);
   }, [coverImage]);
 
-  const budgetSummary = useMemo(
-    () => computeTripBudget({ ...trip, tripDays: days }, { travelerCity: user?.city }),
-    [trip, days, user?.city],
-  );
+  const budgetSummary = useMemo(() => {
+    const updatedDays = days.map((d, idx) => (idx === currentDay ? { ...d, stops } : d));
+    return computeTripBudget({ ...trip, tripDays: updatedDays }, { travelerCity: user?.city });
+  }, [trip, days, currentDay, stops, user?.city]);
 
   const isManualTrip = String(trip.generationSource || '').toUpperCase() === 'MANUAL';
   const showAiBanner = !isManualTrip;
@@ -367,12 +339,18 @@ export default function TripItineraryView({
               currStartMins - prevEndMins >= 38 &&
               currStartMins >= 12 * 60 + 30 &&
               prevEndMins <= 14 * 60 + 30;
+            const prevRawStop = i > 0 ? rawStops[i - 1] : null;
+            const rawStop = rawStops[i];
+            const routedLeg = prevRawStop && rawStop ? routedLegsByKey[legRouteKey(prevRawStop, rawStop)] : undefined;
             const scheduledGapMins =
               prevEndMins !== null && currStartMins !== null && !hasLunchGap && currStartMins > prevEndMins
                 ? currStartMins - prevEndMins
                 : null;
             const estDriveMins =
-              scheduledGapMins ?? estimateTransitMinutes(stop.distanceFromPrev, trip.transportation);
+              scheduledGapMins
+              ?? routedLeg?.durationMins
+              ?? estimateTransitMinutes(stop.distanceFromPrev, trip.transportation, Boolean(routedLeg));
+            const legMode = routedLeg?.mode ?? resolveLegMode(stop.distanceFromPrev, trip.transportation);
             const slotName = periodLabelFromTime(stop.startTime);
             const timeRange = formatTime12h(stop.startTime)
               ? `${formatTime12h(stop.startTime)}${formatTime12h(stop.endTime) ? ` – ${formatTime12h(stop.endTime)}` : ''}`
@@ -388,7 +366,7 @@ export default function TripItineraryView({
                     <View style={styles.connectorBadgesWrap}>
                       {stop.distanceFromPrev != null ? (
                         <View style={styles.transitChip}>
-                          <Icon name={stop.distanceFromPrev < 0.8 ? 'walk-outline' : 'car-outline'} size={12} color={C.goldText} />
+                          <Icon name={legMode === 'walking' ? 'walk-outline' : 'car-outline'} size={12} color={C.goldText} />
                           <Text style={styles.transitChipText}>
                             {stop.distanceFromPrev < 1
                               ? `${Math.round(stop.distanceFromPrev * 1000)} m`
@@ -668,9 +646,15 @@ export default function TripItineraryView({
                   <TouchableOpacity 
                     style={styles.heroStatItem}
                     onPress={() => {
-                      const msg = trip.customBudgetAmount 
-                        ? `Your budget was ₹${trip.customBudgetAmount.toLocaleString('en-IN')}.\n\nThis trip's estimated cost is ₹${budgetSummary.grandTotal.toLocaleString('en-IN')} (entry fees + transport — food is a separate estimate and is not included in the total).`
-                        : `This is calculated from the itinerary places. Entry fees are multiplied by traveller count. Transport is estimated once for the route at ₹8/km. Food is a separate estimate and is not included in the total.`;
+                      const breakdown = [
+                        `Entry fees: ₹${budgetSummary.entryTotal.toLocaleString('en-IN')}`,
+                        budgetSummary.includesTravel ? `Local transport: ₹${budgetSummary.transportTotal.toLocaleString('en-IN')}` : null,
+                        `Meals & snacks: ₹${budgetSummary.foodTotal.toLocaleString('en-IN')}`,
+                        budgetSummary.includesStay ? `Stay (${budgetSummary.nights} night${budgetSummary.nights !== 1 ? 's' : ''}): ₹${budgetSummary.stayTotal.toLocaleString('en-IN')}` : null,
+                      ].filter(Boolean).join('\n');
+                      const msg = trip.customBudgetAmount
+                        ? `Your target budget: ₹${trip.customBudgetAmount.toLocaleString('en-IN')}\nEstimated trip cost: ₹${budgetSummary.grandTotal.toLocaleString('en-IN')} (~₹${budgetSummary.perPersonTotal.toLocaleString('en-IN')}/pp)\n\n${breakdown}`
+                        : `Estimated trip cost (${budgetSummary.tier.toLowerCase()} tier): ₹${budgetSummary.grandTotal.toLocaleString('en-IN')} (~₹${budgetSummary.perPersonTotal.toLocaleString('en-IN')}/pp)\n\n${breakdown}`;
                       Alert.alert('Trip Budget Estimate', msg);
                     }}
                     activeOpacity={0.75}

@@ -5,13 +5,12 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Image,
   Platform,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import LinearGradient from 'react-native-linear-gradient';
 import { palette } from '../../config/theme';
-import { sizedImageSource } from '../../utils/imageUrl';
+import { ReliableImage } from '../ui/ReliableImage';
 
 export type NearbyVendorOfferItem = {
   id: string;
@@ -41,14 +40,21 @@ function VendorOfferCard({
   item: NearbyVendorOfferItem;
   onPress: () => void;
 }) {
-  const imageUri =
-    item.imageUri ||
-    'https://images.unsplash.com/photo-1554118811-1e0d58224f24?q=80&w=400';
-
   return (
     <TouchableOpacity style={styles.offerCard} activeOpacity={0.92} onPress={onPress}>
       <View style={styles.offerLeft}>
-        <Image source={sizedImageSource(imageUri, 196, 264)} style={styles.offerImage} resizeMode="cover" />
+        <ReliableImage
+          sourceUri={item.imageUri}
+          category="vendor"
+          entityId={item.id}
+          entityType="vendor"
+          width={196}
+          height={264}
+          style={styles.offerImage}
+          containerStyle={styles.offerImage}
+          resizeMode="cover"
+          showAddPhotoFallback={false}
+        />
         <View style={styles.vendorBadge}>
           <Text style={styles.vendorBadgeText} numberOfLines={2}>
             {item.vendorName}

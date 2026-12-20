@@ -30,8 +30,10 @@ import {
   isDraftDirty,
   isEventDraftSubmittable,
   isHttpUrl,
+  isScheduleEndAfterStart,
   isTimeAfter,
   partsToHhmm,
+  suggestDefaultEndTime,
   toIsoDate,
   validateEventDraft,
   type EventDraft,
@@ -108,6 +110,15 @@ describe('event form: time helpers', () => {
     expect(isTimeAfter('bogus', '10:00')).toBe(false);
   });
 
+  it('allows overnight end times when endDate is strictly after startDate', () => {
+    expect(isScheduleEndAfterStart('2026-12-31', '2027-01-01', '22:00', '01:00')).toBe(true);
+    expect(isScheduleEndAfterStart('2026-12-31', '2026-12-31', '22:00', '01:00')).toBe(false);
+    expect(isScheduleEndAfterStart('2026-12-31', '2026-12-31', '22:00', '22:00')).toBe(false);
+    expect(isScheduleEndAfterStart('2026-12-31', '2026-12-31', '22:00', '23:30')).toBe(true);
+    expect(suggestDefaultEndTime('2026-12-31', '2027-01-01', '22:00')).toBe('01:00');
+    expect(suggestDefaultEndTime('2026-12-31', '2026-12-31', '22:00')).toBe('23:30');
+  });
+
   it('accepts only http(s) websites', () => {
     expect(isHttpUrl('https://example.com')).toBe(true);
     expect(isHttpUrl('http://example.com')).toBe(true);
@@ -143,6 +154,21 @@ describe('event form: validation', () => {
     draft.endDate = '2026-11-01';
     const errs = firstFieldErrors(draft);
     expect(errs.endDate).toMatch(/before the start date/i);
+  });
+
+  it('accepts an overnight multi-day event draft (e.g. 31 Dec 10:00 PM -> 1 Jan 1:00 AM)', () => {
+    const draft = valid();
+    draft.title = 'New Year Party';
+    draft.startDate = '2026-12-31';
+    draft.endDate = '2027-01-01';
+    draft.startTime = '22:00';
+    draft.endTime = '01:00';
+    expect(isEventDraftSubmittable(draft)).toBe(true);
+    expect(firstFieldErrors(draft).endTime).toBeUndefined();
+
+    // Same calendar day with 1:00 AM after 10:00 PM must still fail
+    draft.endDate = '2026-12-31';
+    expect(firstFieldErrors(draft).endTime).toMatch(/after the start time/i);
   });
 
   it('clamps oversized images and long text', () => {

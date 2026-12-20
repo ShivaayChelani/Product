@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
 import { swaggerSpec } from './config/swagger';
-import { prisma, isDatabaseShuttingDown, checkDatabaseReadiness } from './config/database';
+import { isDatabaseShuttingDown, checkDatabaseReadiness } from './config/database';
 import { isFirebaseReady } from './config/firebase';
 import { isSmtpConfigured } from './shared/email/email.service';
 import { errorHandler } from './middleware/errorHandler';

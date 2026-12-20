@@ -4,6 +4,7 @@ import { publicVerifiedRawSqlSuffix } from '../places/services/places-public-vis
 import {
   filterEligiblePublicOffers,
   publicVendorOffersWhere,
+  vendorUserLiveSubscriptionsSelect,
 } from '../rewards/offer-eligibility';
 import { getPublicVendorListingWhere } from '../vendors/vendor-public-visibility';
 import { collapseRepeats, scoreAdminMatch, scorePlaceSearchMatch } from './search-ranking';
@@ -310,6 +311,7 @@ export const searchService = {
               suspendedAt: true,
               latitude: true,
               longitude: true,
+              user: vendorUserLiveSubscriptionsSelect(),
             },
           },
         },

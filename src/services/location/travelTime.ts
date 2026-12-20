@@ -8,13 +8,13 @@
  */
 import { parseLatLng, type LatLng } from './distance';
 
-export type TravelMode = 'driving';
+export type TravelMode = 'driving' | 'walking';
 export type TravelTimeSource = 'routing' | 'fallback';
 export type TravelRouteProvider = 'google' | 'osrm' | 'fallback' | string;
 
 export type TravelTimeResult = {
   durationSeconds: number;
-  /** Road meters when source is routing; geodesic meters when fallback. */
+  /** Road/walking meters when source is routing; road-factored geodesic meters when fallback. */
   distanceMeters: number;
   source: TravelTimeSource;
   provider?: TravelRouteProvider;
@@ -22,11 +22,16 @@ export type TravelTimeResult = {
 
 /** Default mixed India driving speed km/h */
 export const DEFAULT_DRIVING_SPEED_KMH = 28;
+export const DEFAULT_WALKING_SPEED_KMH = 4.5;
 const MAX_OSRM_URBAN_SPEED_KMH = 30;
-const MAX_OSRM_INTERCITY_SPEED_KMH = 45;
-const URBAN_DISTANCE_THRESHOLD_M = 40_000;
-const FALLBACK_ROAD_FACTOR = 1.25;
+const MAX_OSRM_MIXED_END_SPEED_KMH = 42;
+const MAX_OSRM_INTERCITY_SPEED_KMH = 48;
+const MAX_OSRM_WALKING_SPEED_KMH = 5.2;
+const URBAN_CORE_THRESHOLD_KM = 15;
+const MIXED_CORRIDOR_THRESHOLD_KM = 40;
+const FALLBACK_ROAD_FACTOR = 1.32;
 const FALLBACK_METERS_PER_SECOND = (DEFAULT_DRIVING_SPEED_KMH * 1000) / 3600;
+const FALLBACK_WALK_METERS_PER_SECOND = (DEFAULT_WALKING_SPEED_KMH * 1000) / 3600;
 
 type CacheEntry = { result: TravelTimeResult; expiresAt: number };
 
@@ -50,18 +55,38 @@ export function travelCacheKey(origin: LatLng, destination: LatLng, mode: Travel
 export function calibrateOsrmDrivingSeconds(distanceMeters: number, rawDurationSeconds: number): number {
   if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return rawDurationSeconds;
   if (!Number.isFinite(rawDurationSeconds) || rawDurationSeconds <= 0) return rawDurationSeconds;
-  const maxSpeedKmh =
-    distanceMeters <= URBAN_DISTANCE_THRESHOLD_M
-      ? MAX_OSRM_URBAN_SPEED_KMH
-      : MAX_OSRM_INTERCITY_SPEED_KMH;
+  const distanceKm = distanceMeters / 1000;
+  const scaledRawSeconds =
+    distanceKm <= MIXED_CORRIDOR_THRESHOLD_KM
+      ? Math.round(rawDurationSeconds * 1.3 + 90)
+      : Math.round(rawDurationSeconds * 1.2);
+  let maxSpeedKmh = MAX_OSRM_URBAN_SPEED_KMH;
+  if (distanceKm > MIXED_CORRIDOR_THRESHOLD_KM) {
+    maxSpeedKmh = MAX_OSRM_INTERCITY_SPEED_KMH;
+  } else if (distanceKm > URBAN_CORE_THRESHOLD_KM) {
+    const t =
+      (distanceKm - URBAN_CORE_THRESHOLD_KM) /
+      (MIXED_CORRIDOR_THRESHOLD_KM - URBAN_CORE_THRESHOLD_KM);
+    maxSpeedKmh =
+      MAX_OSRM_URBAN_SPEED_KMH +
+      t * (MAX_OSRM_MIXED_END_SPEED_KMH - MAX_OSRM_URBAN_SPEED_KMH);
+  }
   const minRealisticSeconds = Math.round(distanceMeters / ((maxSpeedKmh * 1000) / 3600));
-  return Math.max(Math.round(rawDurationSeconds), minRealisticSeconds);
+  return Math.max(scaledRawSeconds, minRealisticSeconds);
 }
 
-export function estimateFallbackTravelSeconds(geodesicMeters: number): number {
+export function calibrateOsrmWalkingSeconds(distanceMeters: number, rawDurationSeconds: number): number {
+  if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return rawDurationSeconds;
+  if (!Number.isFinite(rawDurationSeconds) || rawDurationSeconds <= 0) return rawDurationSeconds;
+  const minRealisticSeconds = Math.round(distanceMeters / ((MAX_OSRM_WALKING_SPEED_KMH * 1000) / 3600));
+  return Math.max(60, Math.max(Math.round(rawDurationSeconds), minRealisticSeconds));
+}
+
+export function estimateFallbackTravelSeconds(geodesicMeters: number, mode: TravelMode = 'driving'): number {
   if (!Number.isFinite(geodesicMeters) || geodesicMeters < 0) return Number.NaN;
   const roadish = geodesicMeters * FALLBACK_ROAD_FACTOR;
-  return Math.max(60, Math.round(roadish / FALLBACK_METERS_PER_SECOND));
+  const mps = mode === 'walking' ? FALLBACK_WALK_METERS_PER_SECOND : FALLBACK_METERS_PER_SECOND;
+  return Math.max(60, Math.round(roadish / mps));
 }
 
 export function formatTravelTimeLabel(result: TravelTimeResult): string {
@@ -119,20 +144,21 @@ async function computeTravelTime(
   cacheKey: string,
 ): Promise<TravelTimeResult | null> {
 
-  // 1. Try live traffic-aware directions from backend (Google Routes API)
+  // 1. Try live directions from backend (Google Routes API)
   const { getBackendDirectionsRoute } = await import('../routing/directionsService');
   const trafficRouted = await getBackendDirectionsRoute(
     origin.latitude,
     origin.longitude,
     destination.latitude,
     destination.longitude,
+    mode,
   );
   if (trafficRouted && trafficRouted.source === 'routing') {
     const result: TravelTimeResult = {
       durationSeconds: trafficRouted.durationSeconds,
       distanceMeters: trafficRouted.distanceMeters,
       source: 'routing',
-      provider: 'google',
+      provider: trafficRouted.provider ?? 'google',
     };
     travelCache.set(cacheKey, {
       result,
@@ -152,8 +178,12 @@ async function computeTravelTime(
   );
 
   if (routed && routed.source === 'routing') {
+    const durationSeconds =
+      mode === 'walking'
+        ? calibrateOsrmWalkingSeconds(routed.distanceMeters, routed.durationSeconds)
+        : calibrateOsrmDrivingSeconds(routed.distanceMeters, routed.durationSeconds);
     const result: TravelTimeResult = {
-      durationSeconds: calibrateOsrmDrivingSeconds(routed.distanceMeters, routed.durationSeconds),
+      durationSeconds,
       distanceMeters: routed.distanceMeters,
       source: 'routing',
       provider: 'osrm',
@@ -173,7 +203,7 @@ async function computeTravelTime(
     destination.longitude,
   );
   if (!Number.isFinite(geodesic)) return null;
-  const durationSeconds = estimateFallbackTravelSeconds(geodesic);
+  const durationSeconds = estimateFallbackTravelSeconds(geodesic, mode);
   if (!Number.isFinite(durationSeconds)) return null;
   const roadishMeters = Math.round(geodesic * FALLBACK_ROAD_FACTOR);
   const result: TravelTimeResult = {

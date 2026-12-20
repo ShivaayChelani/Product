@@ -35,6 +35,7 @@ import {
   publicVendorOffersWhere,
   isOfferWithinActiveWindow,
   hasOfferRedemptionsRemaining,
+  vendorUserLiveSubscriptionsSelect,
 } from '../rewards/offer-eligibility';
 
 function filterLivePublicOffers<
@@ -1545,8 +1546,9 @@ export const vendorsService = {
   },
 
   async getPublicOffers(query: { city?: string; vendorId?: string }) {
+    const now = new Date();
     const where: any = {
-      ...publicVendorOffersWhere(),
+      ...publicVendorOffersWhere(now),
       pausedAt: null,
     };
     if (query.vendorId) where.vendorId = query.vendorId;
@@ -1572,6 +1574,7 @@ export const vendorsService = {
             suspendedAt: true,
             latitude: true,
             longitude: true,
+            user: vendorUserLiveSubscriptionsSelect(now),
           },
         },
       },
@@ -1580,10 +1583,17 @@ export const vendorsService = {
       take: 400,
     });
 
-    return filterEligiblePublicOffers(rows).slice(0, 100);
+    return filterEligiblePublicOffers(rows, now)
+      .slice(0, 100)
+      .map((row) => {
+        if (!row.vendor) return row;
+        const { user: _user, ...vendor } = row.vendor;
+        return { ...row, vendor };
+      });
   },
 
   async getOfferById(offerId: string) {
+    const now = new Date();
     const offer = await prisma.vendorOffer.findUnique({
       where: { id: offerId },
       include: {
@@ -1600,15 +1610,18 @@ export const vendorsService = {
             status: true,
             subscriptionStatus: true,
             suspendedAt: true,
+            user: vendorUserLiveSubscriptionsSelect(now),
           },
         },
       },
     });
     if (!offer) throw new ApiError(404, 'Offer not found');
-    if (!filterEligiblePublicOffers([offer as any]).length) {
+    if (!filterEligiblePublicOffers([offer as any], now).length) {
       throw new ApiError(404, 'Offer not found');
     }
-    return offer;
+    if (!offer.vendor) return offer;
+    const { user: _user, ...vendor } = offer.vendor;
+    return { ...offer, vendor };
   },
 
   async approveOffer(offerId: string, adminId: string, input: ApproveOfferInput = {}) {

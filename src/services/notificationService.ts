@@ -75,7 +75,6 @@ async function requestAndroidPostNotifications(): Promise<'granted' | 'denied' |
 
 async function syncTokenToServer(token: string, retries = 3): Promise<void> {
   let attempt = 0;
-  let lastError: unknown;
   while (attempt < retries) {
     try {
       await notificationsApi.registerToken({
@@ -87,8 +86,7 @@ async function syncTokenToServer(token: string, retries = 3): Promise<void> {
       lastRegisteredToken = token;
       trackNotificationEvent('sent', { kind: 'token_register', platform: Platform.OS });
       return;
-    } catch (err) {
-      lastError = err;
+    } catch {
       attempt += 1;
       trackNotificationEvent('retry', { kind: 'token_register', attempt });
       await new Promise((r) => setTimeout(r, 500 * attempt));

@@ -277,7 +277,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     } finally {
       setAuthLoading(false);
     }
-  }, [applyWalletPalPoints]);
+  }, []);
 
   const routeAppleResult = useCallback(async (result: AppleLoginClientResult | null): Promise<boolean> => {
     if (!result) return false;
@@ -322,7 +322,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       if (granted) notificationService.registerDeviceToken().catch(() => {});
     }).catch(() => {});
     return true;
-  }, [applyWalletPalPoints]);
+  }, []);
 
   const onAppleLogin = useCallback(async (): Promise<boolean> => {
     if (!canUseSignInWithApple()) {
@@ -428,7 +428,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     } finally {
       setGoogleLegalLoading(false);
     }
-  }, [pendingGoogleIdToken, applyWalletPalPoints]);
+  }, [pendingGoogleIdToken]);
 
   const handleAppleLegalAccept = useCallback(async (legalVersions: { termsVersion: number; privacyVersion: number }) => {
     if (!pendingAppleAuthorization) return;

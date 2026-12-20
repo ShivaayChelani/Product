@@ -109,7 +109,7 @@ export default function TripDetailScreen({
     }, [fetchTrip]),
   );
 
-  const handleStartTrip = async () => {
+  const handleStartTrip = useCallback(async () => {
     if (readOnly || !tripId) return;
     setStarting(true);
     try {
@@ -122,7 +122,7 @@ export default function TripDetailScreen({
       showError(err?.message || 'Failed to start trip');
     }
     setStarting(false);
-  };
+  }, [readOnly, tripId, showSuccess, fetchProgress, showError]);
 
   useEffect(() => {
     if (!resume || !trip || resumeHandledRef.current) return;
@@ -135,7 +135,7 @@ export default function TripDetailScreen({
       resumeHandledRef.current = true;
       void fetchProgress();
     }
-  }, [resume, trip, fetchProgress]);
+  }, [resume, trip, fetchProgress, handleStartTrip]);
 
   const handleCompleteTrip = () => {
     if (readOnly) return;

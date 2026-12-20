@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../navigation/types';
-import { rewardsApi } from '../services/api';
+import { rewardsApi, vendorsApi } from '../services/api';
 import { StickyActionBar } from '../components/rewards/StickyActionBar';
 import { OfferCard } from '../components/rewards/OfferCard';
 import type { NearbyReward } from '../services/api';
@@ -56,6 +56,12 @@ export default function VendorOfferDetailScreen() {
   const [walletPoints, setWalletPoints] = useState<number | null>(null);
   const { handleRedeemOffer } = useDataContext();
   const { user, setUser, isGuest } = useUserContext();
+  const trackedViewOfferIdRef = useRef<string | null>(null);
+
+  const trackOfferClick = useCallback((targetOfferId?: string | null) => {
+    if (!targetOfferId) return;
+    vendorsApi.recordOfferClick(targetOfferId).catch(() => {});
+  }, []);
 
   const refreshWalletPoints = useCallback(async () => {
     try {
@@ -92,6 +98,10 @@ export default function VendorOfferDetailScreen() {
         return;
       }
       setOffer(detail);
+      if (trackedViewOfferIdRef.current !== detail.id) {
+        trackedViewOfferIdRef.current = detail.id;
+        vendorsApi.recordOfferView(detail.id).catch(() => {});
+      }
 
       // Load similar offers
       try {
@@ -184,6 +194,7 @@ export default function VendorOfferDetailScreen() {
 
   // Vendor offer "Directions" → PalSafar's own map, not an external maps app.
   const openDirections = () => {
+    trackOfferClick(offer.id);
     openInternalDirections({
       navigation,
       destination: { latitude: vendorLat, longitude: vendorLng, label: vendorName },
@@ -193,6 +204,7 @@ export default function VendorOfferDetailScreen() {
   };
 
   const onRedeemPress = () => {
+    trackOfferClick(offer.id);
     if (isGuest || user?.uid === 'guest-user') {
       Alert.alert('Sign In Required', 'Create an account or sign in to redeem offers.');
       return;
@@ -288,7 +300,10 @@ export default function VendorOfferDetailScreen() {
             <View style={styles.contactActions}>
               <TouchableOpacity
                 style={styles.contactBtn}
-                onPress={() => void openVendorCall(vendorPhone)}
+                onPress={() => {
+                  trackOfferClick(offer.id);
+                  void openVendorCall(vendorPhone);
+                }}
                 activeOpacity={0.7}
               >
                 <Icon name="call-outline" size={20} color={COLORS.text} />
@@ -296,7 +311,10 @@ export default function VendorOfferDetailScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.contactBtn}
-                onPress={() => void openVendorWhatsApp(vendorPhone)}
+                onPress={() => {
+                  trackOfferClick(offer.id);
+                  void openVendorWhatsApp(vendorPhone);
+                }}
                 activeOpacity={0.7}
               >
                 <Icon name="logo-whatsapp" size={20} color={'#25D366'} />
@@ -304,7 +322,10 @@ export default function VendorOfferDetailScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.contactBtn}
-                onPress={() => void openVendorWebsite(vendorWebsite)}
+                onPress={() => {
+                  trackOfferClick(offer.id);
+                  void openVendorWebsite(vendorWebsite);
+                }}
                 activeOpacity={0.7}
               >
                 <Icon name="globe-outline" size={20} color={COLORS.text} />
@@ -331,7 +352,10 @@ export default function VendorOfferDetailScreen() {
                 <OfferCard 
                   key={sim.id} 
                   offer={sim} 
-                  onPress={(id) => navigation.push('VendorOfferDetail', { offerId: id })}
+                  onPress={(id) => {
+                    trackOfferClick(id);
+                    navigation.push('VendorOfferDetail', { offerId: id });
+                  }}
                 />
               ))}
             </ScrollView>

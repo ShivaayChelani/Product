@@ -14,8 +14,8 @@ import {
   TouchableOpacity,
   View,
   KeyboardAvoidingView,
-  SafeAreaView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -564,7 +564,13 @@ export default function CreatorStudioProfileScreen({ onBack }: { onBack?: () => 
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editScroll}>
               <View style={styles.photoCard}>
                 <View style={styles.photoAvatarWrap}>
-                  <Image source={{ uri: data?.profile.avatar || 'https://via.placeholder.com/150' }} style={styles.photoAvatar} />
+                  {data?.profile.avatar ? (
+                    <Image source={{ uri: data.profile.avatar }} style={styles.photoAvatar} />
+                  ) : (
+                    <View style={[styles.photoAvatar, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#F3F4F6' }]}>
+                      <Icon name="person" size={30} color={C.textMuted} />
+                    </View>
+                  )}
                   <View style={styles.photoEditBadge}>
                     <Icon name="pencil" size={12} color="#FFF" />
                   </View>

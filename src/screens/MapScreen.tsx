@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import {
   View, Text, StyleSheet, TouchableOpacity, Animated,
   ActivityIndicator,
-  ScrollView, StatusBar, Linking, Alert, TextInput,
+  ScrollView, StatusBar, Linking, Alert,
   Keyboard, useWindowDimensions, Image, Platform,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -20,7 +20,7 @@ import { useDataContext } from '../context/DataContext';
 import { useUserContext } from '../context/UserContext';
 import { useToast } from '../context/ToastContext';
 import type { TouristSpot, UserProfile, VendorBusiness, UserPosition } from '../types';
-import { placesApi, searchApi, uploadApi } from '../services/api';
+import { placesApi, searchApi, uploadApi, vendorsApi } from '../services/api';
 import { getPlaceById } from '../services/placesService';
 import { userPlaceImagesApi } from '../services/api/userPlaceImages';
 import { DEV_FLAGS } from '../config/devFlags';
@@ -70,6 +70,7 @@ import {
   loadMapSession,
   getMemoryCachedVendors,
   setMemoryCachedVendors,
+  getVendorMapVersion,
 } from '../utils/mapViewportManager';
 import NetInfo from '@react-native-community/netinfo';
 import {
@@ -95,7 +96,7 @@ import {
 } from '../services/location/distance';
 import { useTravelTime } from '../services/location/useTravelTime';
 import { originBucketKey } from '../services/location/travelTime';
-import { getOSRMRoute, formatRouteDistance, formatRouteDuration } from '../services/routing/osrmService';
+import { getOSRMRoute } from '../services/routing/osrmService';
 import { getTrafficAwareDrivingRoute } from '../services/routing/directionsService';
 import { formatDistance, formatDuration } from '../services/location/distance';
 import { withRoutedDistanceFields } from '../services/location/routedDistance';
@@ -103,7 +104,7 @@ import {
   INTERNAL_ROUTE_CASING_COLOR,
   INTERNAL_ROUTE_COLOR,
 } from '../design/directionsTheme';
-import { openInternalDirections, resolveInternalDirectionsDestination } from '../features/mapExplore/utils/internalDirections';
+import { resolveInternalDirectionsDestination } from '../features/mapExplore/utils/internalDirections';
 import { mergeMarkersPreservingSelection } from '../features/mapExplore/utils/mapSelectionLifecycle';
 import {
   logMapNavigate,
@@ -246,7 +247,7 @@ export default function MapScreen({
   error: _propError,
   onRetry,
   onSelectSpot: _onSelectSpot,
-  onSelectVendor,
+  onSelectVendor: _onSelectVendor,
   onViewVendorContent,
   onNavigateToTripBuilder: _onNavigateToTripBuilder,
   onViewItinerary: _onViewItinerary,
@@ -274,6 +275,7 @@ export default function MapScreen({
   const webViewRef = useRef<SafeWebViewRef>(null);
   const _placesCacheRef = useRef<{ data: MarkerData[]; ts: number } | null>(null);
   const vendorsCache = useRef<{ data: MarkerData[]; ts: number } | null>(null);
+  const lastVendorVersionRef = useRef(getVendorMapVersion());
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const effectivePositionRef = useRef<UserPosition | null>(null);
   /** When false, map stays on user search/selection until GPS button is pressed */
@@ -316,7 +318,7 @@ export default function MapScreen({
   const loadChipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isOffline, setIsOffline] = useState(false);
   const [savedPlaceIds, setSavedPlaceIds] = useState<Set<string>>(new Set());
-  const [placeSavingId, setPlaceSavingId] = useState<string | null>(null);
+  const [_placeSavingId, setPlaceSavingId] = useState<string | null>(null);
   const sessionRestoredRef = useRef(false);
   const skipSessionTabRestoreRef = useRef(
     resolveExplicitMapTab(initialMapTab, reviewMode) != null,
@@ -356,14 +358,14 @@ export default function MapScreen({
     /** Token colour the polyline was painted with. */
     color?: string;
   } | null>(null);
-  const [routeStatus, setRouteStatus] = useState<'idle' | 'loading' | 'success' | 'error' | 'no-route' | 'no-location'>('idle');
-  const [routeCardVisible, setRouteCardVisible] = useState(false);
+  const [_routeStatus, setRouteStatus] = useState<'idle' | 'loading' | 'success' | 'error' | 'no-route' | 'no-location'>('idle');
+  const [_routeCardVisible, setRouteCardVisible] = useState(false);
   const routeFromSelectionRef = useRef(false);
   const routeRequestIdRef = useRef(0);
   const setRouteFromSelectionRef = () => { routeFromSelectionRef.current = true; };
-  const [routeLastOrigin, setRouteLastOrigin] = useState<UserPosition | null>(null);
-  const [routeLastDest, setRouteLastDest] = useState<{lat: number, lng: number} | null>(null);
-  const [routeLastProfile, setRouteLastProfile] = useState<'driving' | 'walking' | 'cycling'>('driving');
+  const [_routeLastOrigin, setRouteLastOrigin] = useState<UserPosition | null>(null);
+  const [_routeLastDest, setRouteLastDest] = useState<{lat: number, lng: number} | null>(null);
+  const [_routeLastProfile, setRouteLastProfile] = useState<'driving' | 'walking' | 'cycling'>('driving');
   /** Name of the destination being routed to, for the directions summary. */
   const routeDestinationLabelRef = useRef<string | null>(null);
 
@@ -702,7 +704,7 @@ export default function MapScreen({
     isOfflineRef.current = isOffline;
   }, [isOffline]);
 
-  const showLoadChip = useCallback((message: string, autoHideMs = 2200) => {
+  const _showLoadChip = useCallback((message: string, autoHideMs = 2200) => {
     setLoadChip({ visible: true, message });
     if (loadChipTimerRef.current) clearTimeout(loadChipTimerRef.current);
     loadChipTimerRef.current = setTimeout(() => {
@@ -964,7 +966,7 @@ export default function MapScreen({
         setIsMapFetching(false);
       }
     }
-  }, [apiPlaceToMarker, clusterToMarker, mapApiCategoryKeys, selectedMapCategory, showLoadChip]);
+  }, [apiPlaceToMarker, clusterToMarker, mapApiCategoryKeys, selectedMapCategory]);
 
   useEffect(() => {
     let mounted = true;
@@ -992,12 +994,13 @@ export default function MapScreen({
   const fetchVendorsForViewport = useCallback(async (
     bounds: { north: number; south: number; east: number; west: number },
     category?: string,
+    force = false,
   ) => {
     const fetchId = ++vendorFetchCounterRef.current;
     const key = buildViewportKey(bounds, currentZoomRef.current, category, 'vendors');
     setIsMapFetching(true);
     try {
-      let source: any[] | null = getMemoryCachedVendors(key) as any[] | null;
+      let source: any[] | null = force ? null : (getMemoryCachedVendors(key) as any[] | null);
       if (!source && !isOfflineRef.current) {
         const { vendorsApi } = await import('../services/api/vendors');
         const res = await vendorsApi.mapInViewport({
@@ -1076,8 +1079,9 @@ export default function MapScreen({
   }, [fetchMapData, fetchVendorsForViewport, fetchEventsForViewport, activeTab]);
 
   const fetchVendors = useCallback(async (force = false) => {
+    lastVendorVersionRef.current = getVendorMapVersion();
     if (lastBoundsRef.current) {
-      await fetchVendorsForViewport(lastBoundsRef.current);
+      await fetchVendorsForViewport(lastBoundsRef.current, undefined, force);
       return;
     }
     if (!force && vendorsCache.current && Date.now() - vendorsCache.current.ts < CACHE_TTL) {
@@ -1107,7 +1111,7 @@ export default function MapScreen({
     } else {
       setAllVendors([]);
     }
-  }, [contextVendors, propVendors, mapVendorToMarker]);
+  }, [contextVendors, propVendors, mapVendorToMarker, fetchVendorsForViewport]);
 
   useEffect(() => {
     // if (DEV_FLAGS.USE_SERVER_API) return;
@@ -1152,7 +1156,7 @@ export default function MapScreen({
         return !isCommercialPlaceCategory(m.category, m.name);
       });
     }
-    return activeTab === 'places' ? dedupeMapMarkers(list, 0.001) : dedupeMapMarkers(list, 0.01);
+    return activeTab === 'places' ? dedupeMapMarkers(list, 0.001) : dedupeMapMarkers(list, 0.0005);
   }, [allPlaces, allVendors, allEvents, activeTab, selectedMapCategory]);
 
   const handleMapTabChange = useCallback((tab: MapLayerTab) => {
@@ -1268,7 +1272,7 @@ export default function MapScreen({
   useEffect(() => {
     if (!mapReady) return;
     const sig = markersForMap
-      .map(m => `${m.id}:${Number(m.lat).toFixed(5)},${Number(m.lng).toFixed(5)}:${m.category}:${m.emoji}`)
+      .map(m => `${m.id}:${Number(m.lat).toFixed(5)},${Number(m.lng).toFixed(5)}:${m.category}:${m.emoji}:${m.offerBadge || ''}`)
       .sort()
       .join('|');
     if (sig === lastMarkersSigRef.current) return;
@@ -1293,7 +1297,15 @@ export default function MapScreen({
   useFocusEffect(
     useCallback(() => {
       if (mapReady) pushUserLocationToMap();
-    }, [mapReady, pushUserLocationToMap]),
+      const currentVersion = getVendorMapVersion();
+      if (currentVersion !== lastVendorVersionRef.current) {
+        lastVendorVersionRef.current = currentVersion;
+        vendorsCache.current = null;
+        if (activeTab === 'vendors') {
+          void fetchVendors(true);
+        }
+      }
+    }, [mapReady, pushUserLocationToMap, activeTab, fetchVendors]),
   );
 
   useEffect(() => {
@@ -1968,12 +1980,12 @@ export default function MapScreen({
     setRouteStatus('idle');
   }, [postToWebView]);
 
-  const handleOpenPlace = useCallback(() => {
+  const _handleOpenPlace = useCallback(() => {
     if (!selectedMarker || selectedMarker.type !== 'place') return;
     navigation.navigate('SpotDetail', { spotId: selectedMarker.id });
   }, [selectedMarker, navigation]);
 
-  const handleSavePlace = useCallback(async () => {
+  const _handleSavePlace = useCallback(async () => {
     if (!selectedMarker || selectedMarker.type !== 'place') return;
     setPlaceSavingId(selectedMarker.id);
     try {
@@ -2399,8 +2411,6 @@ export default function MapScreen({
     : insets.top + (responsive.isSmallPhone ? 72 : 88);
 
   const bgColor = MapExploreTheme.background;
-  const cardBg = '#FFFFFF';
-  const borderClr = 'rgba(200, 155, 60, 0.15)';
   const headerText = '#000000';
   const mutedText = '#6B6B6B';
 
@@ -2796,6 +2806,7 @@ export default function MapScreen({
             onViewVendorContent?.(selectedMarker.id, selectedMarker.name, 'offers');
           }}
           onOpenOffer={offerId => {
+            vendorsApi.recordOfferClick(offerId).catch(() => {});
             closeSheet();
             navigation.navigate('VendorOfferDetail', { offerId });
           }}

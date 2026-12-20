@@ -13,7 +13,7 @@
  *  - Out-of-order riddle = 409 RIDDLE_OUT_OF_ORDER
  *  - Daily open reward is separate and untouched (+5)
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { isAnswerMatch } from '../../src/shared/utils/answerMatch';
 import { TREASURE_HUNT_RIDDLE_REWARD_POINTS, TREASURE_HUNT_COMPLETION_BONUS_POINTS } from '../../src/modules/riddles/riddles.constants';
 import { getIndiaRewardDate } from '../../src/modules/social/creatorDailyReelReward';

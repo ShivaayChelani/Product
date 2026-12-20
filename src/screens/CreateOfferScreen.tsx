@@ -59,6 +59,14 @@ function formatLocalDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function toLocalDayIso(dateStr: string): string {
+  const trimmed = dateStr.trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T00:00:00`)
+    : new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+}
+
 function dateFromOffset(days: number, baseDateStr?: string): string {
   const base = baseDateStr && /^\d{4}-\d{2}-\d{2}$/.test(baseDateStr.trim())
     ? new Date(`${baseDateStr.trim()}T00:00:00`)
@@ -430,8 +438,8 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
       minBillAmount: minBill.trim() ? billAmount : undefined,
       dailyLimit: dailyLimit.trim() ? dailyCap : undefined,
       couponCode: couponCode.trim().toUpperCase() || undefined,
-      validTill: new Date(validTill.trim()).toISOString(),
-      startDate: new Date(startDate.trim()).toISOString(),
+      validTill: toLocalDayIso(validTill),
+      startDate: toLocalDayIso(startDate),
       isActive,
       imageUrl: trimmedImageUrl || undefined,
       category: currentVendor.category || undefined,
@@ -521,9 +529,29 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
         createVendorOffer(local);
       }
 
-      Alert.alert(isEditing ? 'Offer Updated' : 'Offer Created', isEditing ? 'Changes saved.' : 'Offer created successfully.', [
-        { text: 'OK', onPress: onBack },
-      ]);
+      const needsLocationForMap =
+        currentVendor.latitude == null || currentVendor.longitude == null;
+
+      if (isActive && needsLocationForMap) {
+        Alert.alert(
+          isEditing ? 'Offer Updated' : 'Offer Created',
+          'Your offer is live, but your business does not have a GPS pin yet. Set your location in Business Settings so travellers see your shop and offer on Map -> Vendors.',
+          [
+            {
+              text: 'Business Settings',
+              onPress: () => {
+                onBack();
+                navigation.navigate('VendorSettings');
+              },
+            },
+            { text: 'OK', onPress: onBack },
+          ],
+        );
+      } else {
+        Alert.alert(isEditing ? 'Offer Updated' : 'Offer Created', isEditing ? 'Changes saved.' : 'Offer created successfully.', [
+          { text: 'OK', onPress: onBack },
+        ]);
+      }
     } catch (err: any) {
       const msg = err?.message || '';
       const fieldErrors = Array.isArray(err?.data?.errors)

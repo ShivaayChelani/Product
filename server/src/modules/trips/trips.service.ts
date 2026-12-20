@@ -7,7 +7,7 @@ import { resolvePlace } from '../places/services/places.helpers';
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
 import {
-  generateItineraryPlan, estimateDurationMinutes, parseEntryFee, isPlaceOpenAt,
+  generateItineraryPlan, estimateDurationMinutes, estimateLegTransitionMinutes, parseEntryFee, isPlaceOpenAt,
   nearestNeighborOrder, twoOptImprove, TimeSlotKey,
 } from './itineraryEngine';
 import { parseTripIntent, hasGlobalIntentSignals, extractPlaceNameCandidates } from './tripIntentParser';
@@ -132,6 +132,7 @@ function scheduleOrderedStopsForDay(
   orderedStopIds: string[],
   _pace: string,
   _startLocation?: { latitude: number; longitude: number },
+  transportation?: string[],
 ): { id: string; data: Record<string, unknown> }[] {
   let currentMinutes = 480; // 08:00
   const updates: { id: string; data: Record<string, unknown> }[] = [];
@@ -148,6 +149,9 @@ function scheduleOrderedStopsForDay(
     let distFromPrev: number | undefined;
     if (idx > 0 && prevLat != null && prevLng != null && place.latitude != null && place.longitude != null) {
       distFromPrev = roundKm(calcDistance(prevLat, prevLng, place.latitude, place.longitude));
+      currentMinutes += estimateLegTransitionMinutes(distFromPrev, transportation);
+    } else if (idx > 0) {
+      currentMinutes += 5;
     }
 
     const endMinutes = currentMinutes + duration;
@@ -164,7 +168,7 @@ function scheduleOrderedStopsForDay(
       },
     });
 
-    currentMinutes = endMinutes + 10;
+    currentMinutes = endMinutes;
     if (place.latitude != null && place.longitude != null) {
       prevLat = place.latitude;
       prevLng = place.longitude;
@@ -1275,15 +1279,20 @@ export const tripsService = {
             : null;
 
           let distFromPrev: number | null = null;
+          let travelMins = 0;
           if (currentOrder > 0 && prevPlace && prevPlace.latitude && prevPlace.longitude && place.latitude && place.longitude) {
             distFromPrev = roundKm(calcDistance(prevPlace.latitude, prevPlace.longitude, place.latitude, place.longitude));
+            travelMins = estimateLegTransitionMinutes(distFromPrev, trip.transportation);
+          } else if (currentOrder > 0) {
+            travelMins = 5;
           }
 
-          const openState = isPlaceOpenAt(place.openingHours, day.date, currentMinutes % 1440);
+          const startMinutes = currentMinutes + travelMins;
+          const openState = isPlaceOpenAt(place.openingHours, day.date, startMinutes % 1440);
           const effectiveSlot = openState === false ? slot : slot; // unknown/open -> keep; closed -> flagged below but never dropped
 
-          const endMinutes = currentMinutes + duration;
-          const startTimeStr = `${Math.floor(currentMinutes / 60).toString().padStart(2, '0')}:${(currentMinutes % 60).toString().padStart(2, '0')}`;
+          const endMinutes = startMinutes + duration;
+          const startTimeStr = `${Math.floor(startMinutes / 60).toString().padStart(2, '0')}:${(startMinutes % 60).toString().padStart(2, '0')}`;
           const endTimeStr = `${Math.floor(endMinutes / 60).toString().padStart(2, '0')}:${(endMinutes % 60).toString().padStart(2, '0')}`;
 
           updates.push({
@@ -1299,9 +1308,9 @@ export const tripsService = {
             },
           });
 
-          currentMinutes = endMinutes + 10;
+          currentMinutes = endMinutes;
           currentOrder++;
-          dayMinutes += duration + 10;
+          dayMinutes += duration + travelMins;
         }
       }
     }

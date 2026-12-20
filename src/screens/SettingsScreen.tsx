@@ -6,7 +6,6 @@ import {
   StatusBar,
   Alert,
   Linking,
-  Platform,
   Text,
   TouchableOpacity,
   Image,
@@ -15,14 +14,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useUserContext } from '../context/UserContext';
-import { useUserAppSettings } from '../features/settings/hooks/useUserAppSettings';
-import { clearAppCaches } from '../features/settings/utils/storageManager';
 import { scale, verticalScale, fontScale, radiusScale } from '../design/responsive';
 import { SUPPORT_EMAIL } from '../config/supportEmail';
 
 export default function SettingsScreen({
   navigation: navigationProp,
-  onLogout,
 }: {
   navigation?: any;
   onLogout?: () => void;
@@ -30,8 +26,7 @@ export default function SettingsScreen({
   const navigation = useNavigation<any>();
   const nav = navigationProp || navigation;
   const insets = useSafeAreaInsets();
-  const { isAuthenticated, isGuest, onLogout: contextLogout, confirmLogout } = useUserContext();
-  const { data: appSettings } = useUserAppSettings(isAuthenticated);
+  const { isAuthenticated, isGuest, confirmLogout } = useUserContext();
 
   const openLegal = useCallback(
     (type: string, title: string) => {
@@ -43,18 +38,6 @@ export default function SettingsScreen({
   const handleSignOut = useCallback(() => {
     confirmLogout();
   }, [confirmLogout]);
-
-  const handleWhatsApp = () => {
-    const url = 'https://wa.me/917089812343';
-    Linking.openURL(url).catch(() => {
-      Alert.alert('Error', 'Could not open WhatsApp.');
-    });
-  };
-
-  const handleSave = () => {
-    Alert.alert('Saved', 'Your preferences have been saved successfully.');
-    nav.goBack();
-  };
 
   return (
     <View style={styles.root}>

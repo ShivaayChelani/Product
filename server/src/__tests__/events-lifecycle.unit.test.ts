@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { EventStatus } from '@prisma/client';
+import { EventStatus, EventType } from '@prisma/client';
 import { isEventPubliclyVisible } from '../modules/events/events.helpers';
+import { createEventSchema } from '../modules/events/events.validation';
 import {
   buildEventLifecycleCountsWhere,
   buildEventLifecycleWhere,
@@ -130,5 +131,34 @@ describe('event lifecycle', () => {
     // SQL and Prisma where clauses must include test exclusions
     expect(publicEventSqlConditions(now).sql).toContain('e.title !~*');
     expect(publicEventWhere(now)).toHaveProperty('NOT');
+  });
+
+  it('allows overnight endTime across consecutive days and rejects equal/earlier endTime on the same day', () => {
+    const overnight = createEventSchema.safeParse({
+      title: 'New Year Party',
+      eventType: EventType.OTHER,
+      startDate: '2026-12-31',
+      endDate: '2027-01-01',
+      startTime: '22:00',
+      endTime: '01:00',
+      latitude: 23.1815,
+      longitude: 79.9864,
+    });
+    expect(overnight.success).toBe(true);
+
+    const sameDayInvalid = createEventSchema.safeParse({
+      title: 'New Year Party',
+      eventType: EventType.OTHER,
+      startDate: '2026-12-31',
+      endDate: '2026-12-31',
+      startTime: '22:00',
+      endTime: '01:00',
+      latitude: 23.1815,
+      longitude: 79.9864,
+    });
+    expect(sameDayInvalid.success).toBe(false);
+    if (!sameDayInvalid.success) {
+      expect(sameDayInvalid.error.issues.some((i) => i.path.includes('endTime'))).toBe(true);
+    }
   });
 });

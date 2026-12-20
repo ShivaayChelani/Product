@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { env } from '../config/env';
 import {
   fetchGoogleRouteDirections,
+  fetchRouteDirectionsWithFallback,
 } from '../modules/routing/directions.service';
 import { directionsController } from '../modules/routing/directions.controller';
 import { directionsBodySchema } from '../modules/routing/directions.validation';
@@ -163,6 +164,18 @@ describe('fetchGoogleRouteDirections', () => {
     expect(await fetchGoogleRouteDirections(ORIGIN, DESTINATION)).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('supports walking mode without TRAFFIC_AWARE routing preference', async () => {
+    fetchSpy.mockResolvedValue({
+      ok: true,
+      json: async () => ({ routes: [{ distanceMeters: 420, duration: '340s' }] }),
+    });
+    const res = await fetchGoogleRouteDirections(ORIGIN, DESTINATION, { mode: 'walking', geometry: false });
+    expect(res).toEqual({ distanceMeters: 420, durationSeconds: 340, geometry: undefined });
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(body.travelMode).toBe('WALK');
+    expect(body.routingPreference).toBeUndefined();
+  });
 });
 
 describe('directions controller', () => {
@@ -196,10 +209,45 @@ describe('directions controller', () => {
           [23.162, 79.867],
           [23.1936, 79.9328],
         ],
-        provider: 'osrm',
+        provider: 'google',
       },
       message: 'Success',
     });
+  });
+
+  it('fails over across OSRM mirrors when Google Routes key is unset and primary OSRM fails', async () => {
+    env.googleMapsApiKey = '';
+    fetchSpy
+      .mockResolvedValueOnce({ ok: false, status: 504 })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          code: 'Ok',
+          routes: [
+            {
+              distance: 21111.3,
+              duration: 1173.4,
+              geometry: { coordinates: [[79.988, 23.298], [79.908418, 23.148373]] },
+            },
+          ],
+        }),
+      });
+    const res = await fetchRouteDirectionsWithFallback(
+      { lat: 23.298, lng: 79.988 },
+      { lat: 23.148373, lng: 79.908418 },
+      { geometry: true, allowOsrmInTest: true },
+    );
+    expect(res).toEqual({
+      distanceMeters: 21111.3,
+      durationSeconds: 2308,
+      geometry: [
+        [23.298, 79.988],
+        [23.148373, 79.908418],
+      ],
+      provider: 'osrm',
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1][0]).toContain('routing.openstreetmap.de/routed-car');
   });
 
   it('errors with 502 when the upstream routing call is unavailable', async () => {

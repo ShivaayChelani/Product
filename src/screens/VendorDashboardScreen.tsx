@@ -5,7 +5,6 @@ import {
   LayoutAnimation, useWindowDimensions, Modal,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomSafePadding } from '../design/responsive';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -63,36 +62,6 @@ const COLORS = {
 };
 
 type ActivityMetric = 'redemptions' | 'views' | 'customers';
-
-function ProfileRing({ percent, size = 72 }: { percent: number; size?: number }) {
-  const stroke = 7;
-  const r = (size - stroke) / 2;
-  const circ = 2 * Math.PI * r;
-  const pct = Math.max(0, Math.min(100, percent));
-  const offset = circ * (1 - pct / 100);
-  const cx = size / 2;
-  const cy = size / 2;
-  return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size} style={{ position: 'absolute' }}>
-        <Circle cx={cx} cy={cy} r={r} stroke="#FFFFFF" strokeWidth={stroke} fill="none" />
-        <Circle
-          cx={cx}
-          cy={cy}
-          r={r}
-          stroke="#111111"
-          strokeWidth={stroke}
-          fill="none"
-          strokeDasharray={`${circ} ${circ}`}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
-          transform={`rotate(-90 ${cx} ${cy})`}
-        />
-      </Svg>
-      <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary }}>{pct}%</Text>
-    </View>
-  );
-}
 
 function ActivityLineChart({
   values,
@@ -536,7 +505,7 @@ function OffersView({
     }
   }, [toggleVendorOffer]);
 
-  const handleDuplicate = useCallback((offerId: string, title: string) => {
+  const _handleDuplicate = useCallback((offerId: string, title: string) => {
     Alert.alert('Duplicate offer', `Create a copy of "${title}"?`, [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -1005,7 +974,7 @@ export default function VendorDashboardScreen({
   const queryClient = useQueryClient();
   const { currentVendor, vendorOffers, redemptions, refreshVendorData } = useDataContext();
   const { user, setActiveMode, onLogout: contextLogout } = useUserContext();
-  const { entitlements, refreshEntitlements } = useEntitlements();
+  const { refreshEntitlements } = useEntitlements();
   const screenInsets = useVendorScreenInsets({ withTabBar: hideBottomNav });
   const insets = useSafeAreaInsets();
   const navBottomPad = Math.max(insets.bottom, 12);
@@ -1139,12 +1108,22 @@ export default function VendorDashboardScreen({
     }
   }, [queryClient]);
 
+  const refreshLatestRef = useRef({ refreshVendorData, loadDashboardStats });
+  refreshLatestRef.current = { refreshVendorData, loadDashboardStats };
+  const lastFocusRefreshAtRef = useRef(0);
+
   useFocusEffect(
     useCallback(() => {
       if (!DEV_FLAGS.USE_SERVER_API) return;
       void vendorsApi.listMyPendingTaggedReels()
         .then(setPendingTaggedReels)
         .catch(() => undefined);
+      const now = Date.now();
+      if (now - lastFocusRefreshAtRef.current >= 4000) {
+        lastFocusRefreshAtRef.current = now;
+        void refreshLatestRef.current.refreshVendorData().catch(() => {});
+        void refreshLatestRef.current.loadDashboardStats().catch(() => {});
+      }
     }, []),
   );
 
@@ -1219,7 +1198,7 @@ export default function VendorDashboardScreen({
     return myRedemptions.filter(r => r.redeemedAt.slice(0, 10) === today).length;
   }, [myRedemptions]);
 
-  const todayVisitors = useMemo(() => {
+  const _todayVisitors = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     const ids = new Set(myRedemptions.filter(r => r.redeemedAt.slice(0, 10) === today).map(r => r.userId));
     return ids.size;
@@ -1247,7 +1226,7 @@ export default function VendorDashboardScreen({
     return avg < 1 ? '<1' : Math.round(avg).toString();
   }, [activeOffers, myRedemptions]);
 
-  const profileChecks = useMemo(() => {
+  const _profileChecks = useMemo(() => {
     if (!currentVendor) {
       return { percent: 0, items: [] as { label: string; done: boolean; pending?: number }[] };
     }

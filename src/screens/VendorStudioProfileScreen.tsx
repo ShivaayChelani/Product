@@ -309,14 +309,26 @@ export default function VendorStudioProfileScreen() {
                 ) : null}
               </View>
             </View>
-            <TouchableOpacity
-              style={styles.editBizBtn}
-              onPress={() => navigation.navigate('VendorSettings')}
-              activeOpacity={0.85}
-            >
-              <Icon name="pencil" size={13} color="#F7F6F1" />
-              <Text style={styles.editBizText}>Edit Business</Text>
-            </TouchableOpacity>
+            <View style={styles.heroActionsRow}>
+              <TouchableOpacity
+                style={styles.editBizBtn}
+                onPress={() => navigation.navigate('VendorSettings')}
+                activeOpacity={0.85}
+              >
+                <Icon name="pencil" size={13} color="#F7F6F1" />
+                <Text style={styles.editBizText}>Edit Business</Text>
+              </TouchableOpacity>
+              {vendor?.id ? (
+                <TouchableOpacity
+                  style={styles.editBizBtn}
+                  onPress={() => navigation.navigate('VendorProfile', { vendorId: vendor.id, self: true })}
+                  activeOpacity={0.85}
+                >
+                  <Icon name="eye-outline" size={14} color="#F7F6F1" />
+                  <Text style={styles.editBizText}>Public Profile</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
           </View>
         </View>
 
@@ -566,6 +578,11 @@ const styles = StyleSheet.create({
   locText: { fontSize: 12, color: 'rgba(247,246,241,0.85)', flexShrink: 1 },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5 },
   ratingText: { fontSize: 12, fontWeight: '600', color: 'rgba(247,246,241,0.9)' },
+  heroActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   editBizBtn: {
     alignSelf: 'flex-start',
     flexDirection: 'row',

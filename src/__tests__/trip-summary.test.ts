@@ -132,23 +132,19 @@ describe('trip summary calculations', () => {
     expect(computeTripPalPoints(truncatedDays).totalPotential).toBe(90);
   });
 
-  it('computes budget from entry, route transport, food, and traveller count', () => {
+  it('computes budget from entry, route transport, food, and stay across active days', () => {
     const budget = computeTripBudget(makeTrip({ estimatedBudget: 105 }));
     expect(budget.travellerCount).toBe(3);
     expect(budget.entryTotal).toBe(450);
-    expect(budget.foodTotal).toBe(3600);
-    expect(budget.transportTotal).toBe(40);
-    // The headline total is deliberately entry + transport only. Food is a rough,
-    // non-authoritative allowance, so folding it into the total would present the
-    // estimate as a complete trip price. It stays disclosed via `foodTotal`.
-    expect(budget.grandTotal).toBe(490);
-    expect(budget.grandTotal).toBe(budget.entryTotal + budget.transportTotal);
-    expect(budget.grandTotal).not.toBe(budget.entryTotal + budget.foodTotal + budget.transportTotal);
+    expect(budget.foodTotal).toBe(4800); // 2 active days * 3 travellers * ₹800
+    expect(budget.transportTotal).toBe(800); // 2 active days * ₹400 floor
+    expect(budget.stayTotal).toBe(10000); // 2 nights * 2 rooms * ₹2500
+    expect(budget.grandTotal).toBe(budget.entryTotal + budget.transportTotal + budget.foodTotal + budget.stayTotal);
     expect(budget.includesTravel).toBe(true);
-    expect(budget.scopeLabel).toBe('Entry + transport');
+    expect(budget.scopeLabel).toBe('Entry, transport, food & stay');
   });
 
-  it('omits travel for a local traveller and keeps entry plus food only', () => {
+  it('omits travel & stay for a home-city trip and keeps entry plus food only', () => {
     const local = computeTripBudget(
       makeTrip({ destination: 'Jabalpur', transportation: ['CAR'] }),
       { travelerCity: 'Jabalpur' },
@@ -156,16 +152,18 @@ describe('trip summary calculations', () => {
     expect(local.isLocal).toBe(true);
     expect(local.includesTravel).toBe(false);
     expect(local.transportTotal).toBe(0);
+    expect(local.stayTotal).toBe(0);
     expect(local.entryTotal).toBe(450);
-    expect(local.foodTotal).toBe(3600);
-    expect(local.grandTotal).toBe(450);
-    expect(local.scopeLabel).toBe('Entry fees');
+    expect(local.foodTotal).toBe(4800);
+    expect(local.grandTotal).toBe(450 + 4800);
+    expect(local.scopeLabel).toBe('Entry & food');
   });
 
-  it('treats walking-only trips as local even without a home city', () => {
+  it('treats walking-only trips as no-cab while keeping food & stay for outstation days', () => {
     const walking = computeTripBudget(makeTrip({ transportation: ['WALKING'] }));
     expect(walking.isLocal).toBe(true);
-    expect(walking.grandTotal).toBe(450);
+    expect(walking.transportTotal).toBe(0);
+    expect(walking.grandTotal).toBe(450 + 4800 + 10000);
   });
 
   it('formats duration without requiring calendar dates', () => {

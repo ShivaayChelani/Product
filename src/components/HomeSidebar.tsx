@@ -121,9 +121,10 @@ export default function HomeSidebar({
   const overlayAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    slideAnim.setValue(visible ? 0 : -sidebarW);
-    overlayAnim.setValue(visible ? 1 : 0);
-  }, [sidebarW]);
+    if (!visible) {
+      slideAnim.setValue(-sidebarW);
+    }
+  }, [sidebarW, visible, slideAnim]);
 
   useEffect(() => {
     if (visible) {

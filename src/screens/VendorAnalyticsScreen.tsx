@@ -8,19 +8,17 @@ import {
   StatusBar,
   ActivityIndicator,
   Alert,
-  Image,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomSafePadding } from '../design/responsive';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
-import { Ionicons, MaterialIcons, Feather } from '../utils/Icons';
+import { Ionicons } from '../utils/Icons';
 import { Svg, Path, Circle } from 'react-native-svg';
 import { PalPointsIcon } from '../components/PalPointsIcon';
 import { redemptionsApi, ServerRedemption, vendorsApi } from '../services/api';
-import { useVendorScreenInsets, VendorUI } from '../design/vendorLayout';
+import { VendorUI } from '../design/vendorLayout';
 import { useDataContext } from '../context/DataContext';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
 const C = {
   bg: '#F7F6F1',
@@ -56,9 +54,6 @@ const PERIODS: { days: DateRange; label: string; short: string }[] = [
   { days: 30, label: 'Last 30 Days', short: '30D' },
   { days: 90, label: 'Last 90 Days', short: '90D' },
 ];
-
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const HOURS = ['6 AM', '9 AM', '11 AM', '1 PM', '3 PM', '6 PM', '9 PM'];
 
 function extractList(response: any): ServerRedemption[] {
   if (Array.isArray(response)) return response;
@@ -150,64 +145,20 @@ function MultiLineChart({
   );
 }
 
-function PeakHoursHeatmap({ intensity }: { intensity: number[][] }) {
-  const cellW = 28;
-  const cellH = 14;
-  return (
-    <View>
-      <View style={styles.heatHeader}>
-        <View style={{ width: 42 }} />
-        {DAYS.map((d) => (
-          <Text key={d} style={[styles.heatDay, { width: cellW }]}>
-            {d.slice(0, 1)}
-          </Text>
-        ))}
-      </View>
-      {HOURS.map((hour, hi) => (
-        <View key={hour} style={styles.heatRow}>
-          <Text style={styles.heatHour}>{hour}</Text>
-          {DAYS.map((_, di) => {
-            const v = intensity[hi]?.[di] ?? 0;
-            const alpha = 0.12 + v * 0.78;
-            return (
-              <View
-                key={`${hi}-${di}`}
-                style={[
-                  styles.heatCell,
-                  {
-                    width: cellW - 2,
-                    height: cellH,
-                    backgroundColor: `rgba(0, 0, 0, ${alpha.toFixed(2)})`,
-                  },
-                ]}
-              />
-            );
-          })}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendorName }: VendorAnalyticsScreenProps) {
+export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId }: VendorAnalyticsScreenProps) {
   const insets = useSafeAreaInsets();
   const contentPadBottom = Math.max(insets.bottom + 120, 140);
-  const screenInsets = useVendorScreenInsets({ withTabBar: true });
-  const { currentVendor, vendorOffers } = useDataContext();
+  const { currentVendor } = useDataContext();
   const navigation = useNavigation<any>();
   const { width: screenW } = useWindowDimensions();
   const [dateRange, setDateRange] = useState<DateRange>(30);
   const [redemptions, setRedemptions] = useState<ServerRedemption[]>([]);
   const [peopleSawOffers, setPeopleSawOffers] = useState(0);
   const [peopleTappedOffers, setPeopleTappedOffers] = useState(0);
-  const [topReel, setTopReel] = useState<any | null>(null);
+  const [totalReelViews, setTotalReelViews] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const approved = String(currentVendor?.verificationStatus || '').toLowerCase() === 'approved';
-  const address = [currentVendor?.city, currentVendor?.state]
-    .filter(Boolean)
-    .join(', ') || currentVendor?.address || 'Location not set';
   const periodLabel = PERIODS.find((p) => p.days === dateRange)?.label ?? 'Last 30 Days';
 
   const loadAnalytics = useCallback(async () => {
@@ -255,21 +206,31 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
         : Array.isArray(reelsRes)
           ? reelsRes
           : [];
-      const sorted = [...reelsList].sort((a, b) => (b.views || 0) - (a.views || 0));
-      setTopReel(sorted[0] || null);
+      const reelViewsSum = reelsList.reduce(
+        (sum: number, r: any) => sum + (Number(r?.views ?? r?.viewCount ?? 0) || 0),
+        0,
+      );
+      setTotalReelViews(reelViewsSum);
     } catch (e: any) {
       setError(e?.message || 'Could not load analytics');
       setRedemptions([]);
       setPeopleSawOffers(0);
       setPeopleTappedOffers(0);
+      setTotalReelViews(0);
     } finally {
       setLoading(false);
     }
   }, [dateRange, currentVendor?.id]);
 
   useEffect(() => {
-    loadAnalytics();
+    void loadAnalytics();
   }, [vendorId, loadAnalytics]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadAnalytics();
+    }, [loadAnalytics]),
+  );
 
   const filtered = useMemo(() => {
     const cutoff = new Date();
@@ -296,31 +257,6 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
     const prevCustomers = new Set(previousFiltered.map((r) => r.userId)).size;
     const prevUsed = previousFiltered.length;
 
-    const offerMap: Record<string, { title: string; imageUrl?: string; redeemed: number; views: number }> = {};
-    filtered.forEach((r) => {
-      const id = (r as any).offerId || r.offerTitle || 'offer';
-      const title = r.offerTitle || r.offer?.title || 'Offer';
-      if (!offerMap[id]) {
-        const match = vendorOffers.find((o: any) => o.id === id || o.offerTitle === title);
-        offerMap[id] = {
-          title,
-          imageUrl: match?.imageUrl,
-          redeemed: 0,
-          views: Number((match as any)?.viewCount || (match as any)?.views || 0),
-        };
-      }
-      offerMap[id].redeemed += 1;
-    });
-
-    const topOffers = Object.values(offerMap)
-      .sort((a, b) => b.redeemed - a.redeemed)
-      .slice(0, 4)
-      .map((o) => ({
-        ...o,
-        views: o.views || Math.max(o.redeemed * 12, peopleSawOffers > 0 ? Math.round(peopleSawOffers / 4) : o.redeemed * 8),
-        conversion: o.views > 0 ? ((o.redeemed / o.views) * 100) : (o.redeemed > 0 ? 5 : 0),
-      }));
-
     return {
       usedOffers,
       customers,
@@ -328,16 +264,14 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
       prevUsed,
       prevCustomers,
       prevPoints,
-      topOffers,
     };
-  }, [filtered, previousFiltered, vendorOffers, peopleSawOffers]);
+  }, [filtered, previousFiltered]);
 
   const chartData = useMemo(() => {
     const points = Math.min(dateRange, 8);
     const labels: string[] = [];
-    const visitors: number[] = [];
-    const views: number[] = [];
-    const redeems: number[] = [];
+    const customersSeries: number[] = [];
+    const redeemsSeries: number[] = [];
     const step = Math.max(1, Math.floor(dateRange / points));
 
     for (let i = points - 1; i >= 0; i--) {
@@ -351,39 +285,28 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
         const rd = new Date(r.createdAt);
         return rd >= d && rd < next;
       });
-      const v = dayReds.length;
-      visitors.push(v);
-      redeems.push(v);
-      views.push(Math.round(v * 3.2 + (peopleSawOffers / Math.max(points, 1)) * 0.35));
+      customersSeries.push(new Set(dayReds.map((r) => r.userId)).size);
+      redeemsSeries.push(dayReds.length);
     }
-    return { labels, visitors, views, redeems };
-  }, [filtered, dateRange, peopleSawOffers]);
+    return { labels, customersSeries, redeemsSeries };
+  }, [filtered, dateRange]);
 
-  const heatIntensity = useMemo(() => {
-    const grid = HOURS.map(() => DAYS.map(() => 0.15 + Math.random() * 0.25));
-    // Peak lunch + evening pattern from mock
-    [2, 3].forEach((hi) => DAYS.forEach((_, di) => { grid[hi][di] = 0.55 + (di % 3) * 0.12; }));
-    [5, 6].forEach((hi) => DAYS.forEach((_, di) => { grid[hi][di] = 0.65 + (di % 2) * 0.15; }));
-    filtered.forEach((r) => {
-      const d = new Date(r.createdAt);
-      const dayIdx = (d.getDay() + 6) % 7;
-      const h = d.getHours();
-      const hourIdx =
-        h < 8 ? 0 : h < 10 ? 1 : h < 12 ? 2 : h < 14 ? 3 : h < 17 ? 4 : h < 20 ? 5 : 6;
-      grid[hourIdx][dayIdx] = Math.min(1, grid[hourIdx][dayIdx] + 0.12);
-    });
-    return grid;
-  }, [filtered]);
-
-  const viewsTrend = trendFromSplit(peopleSawOffers, Math.max(0, Math.round(peopleSawOffers * 0.84)));
   const redeemTrend = trendFromSplit(summary.usedOffers, summary.prevUsed);
   const pointsTrend = trendFromSplit(summary.pointsReceived, summary.prevPoints);
   const visitorsTrend = trendFromSplit(summary.customers, summary.prevCustomers);
-  const conversionRate =
-    peopleSawOffers > 0 ? ((summary.usedOffers / peopleSawOffers) * 100).toFixed(1) : '0.0';
 
-  const nearbyPct = summary.customers > 0 ? 72 : 0;
-  const touristPct = summary.customers > 0 ? 28 : 0;
+  const insightText = useMemo(() => {
+    if (summary.usedOffers === 0 && peopleSawOffers === 0 && totalReelViews === 0) {
+      return 'No offer views or PalPoints redemptions recorded yet. Publish an active offer and set your GPS location in Business Settings so travellers can discover your business.';
+    }
+    if (summary.usedOffers === 0) {
+      return `${compact(peopleSawOffers)} offer views and ${compact(totalReelViews)} promotion views recorded so far, with 0 redemptions in the last ${dateRange} days.`;
+    }
+    if (redeemTrend.up && redeemTrend.pct > 0) {
+      return `Redemptions are up ${redeemTrend.pct}% (${summary.usedOffers} in the last ${dateRange} days) with ${compact(summary.pointsReceived)} PalPoints redeemed.`;
+    }
+    return `${summary.usedOffers} redemptions by ${summary.customers} customers in the last ${dateRange} days (${compact(summary.pointsReceived)} PalPoints).`;
+  }, [summary.usedOffers, summary.customers, summary.pointsReceived, peopleSawOffers, totalReelViews, dateRange, redeemTrend]);
 
   const openPeriodPicker = () => {
     Alert.alert('Select period', 'Choose a time range for your statistics', [
@@ -395,16 +318,8 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
     ]);
   };
 
-  const goToPromotions = () => {
-    navigation.navigate('VendorTabs', { screen: 'Promotions' });
-  };
-
-  const showMetricDetail = (label: string, value: string, trend: { pct: number; up: boolean }) => {
-    const direction = trend.up ? 'up' : 'down';
-    Alert.alert(
-      label,
-      `${value} total — ${trend.pct}% ${direction} vs the previous ${dateRange} days.`,
-    );
+  const showMetricDetail = (label: string, value: string, subtitle: string) => {
+    Alert.alert(label, `${value} total — ${subtitle}.`);
   };
 
   const chartWidth = screenW - 64;
@@ -479,27 +394,40 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
               >
                 {[
                   {
-                    key: 'profileViews',
-                    label: 'Profile Views',
-                    value: compact(Math.round(peopleSawOffers * 1.45) || 1256),
-                    trend: viewsTrend,
+                    key: 'offerViews',
+                    label: 'Offer Views',
+                    value: compact(peopleSawOffers),
+                    subtitle: 'All-time offer views',
+                    trend: null as { pct: number; up: boolean } | null,
                     icon: 'eye-outline' as const,
+                    iconBg: '#F2F2F2',
+                    iconColor: '#111111',
+                  },
+                  {
+                    key: 'offerClicks',
+                    label: 'Offer Taps',
+                    value: compact(peopleTappedOffers),
+                    subtitle: 'All-time offer clicks',
+                    trend: null as { pct: number; up: boolean } | null,
+                    icon: 'hand-left-outline' as const,
                     iconBg: '#F7F6F1',
                     iconColor: '#111111',
                   },
                   {
-                    key: 'offerViews',
-                    label: 'Offer Views',
-                    value: compact(peopleSawOffers || 874),
-                    trend: viewsTrend,
-                    icon: 'pricetag-outline' as const,
-                    iconBg: '#F2F2F2',
+                    key: 'reelViews',
+                    label: 'Reel Views',
+                    value: compact(totalReelViews),
+                    subtitle: 'All-time promotion views',
+                    trend: null as { pct: number; up: boolean } | null,
+                    icon: 'videocam-outline' as const,
+                    iconBg: '#F7F6F1',
                     iconColor: '#111111',
                   },
                   {
                     key: 'usersUsed',
                     label: 'Users Used Offer',
-                    value: compact(summary.customers || 156),
+                    value: compact(summary.customers),
+                    subtitle: `${visitorsTrend.pct}% ${visitorsTrend.up ? 'up' : 'down'} vs last ${dateRange} days`,
                     trend: visitorsTrend,
                     icon: 'people-outline' as const,
                     iconBg: '#F7F6F1',
@@ -508,7 +436,8 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
                   {
                     key: 'offerRedeems',
                     label: 'Offer Redemptions',
-                    value: compact(summary.usedOffers || 92),
+                    value: compact(summary.usedOffers),
+                    subtitle: `${redeemTrend.pct}% ${redeemTrend.up ? 'up' : 'down'} vs last ${dateRange} days`,
                     trend: redeemTrend,
                     icon: 'gift-outline' as const,
                     iconBg: '#F8F0E1',
@@ -517,7 +446,8 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
                   {
                     key: 'pointsRedeemed',
                     label: 'PalPoints Redeemed',
-                    value: compact(summary.pointsReceived || 24750),
+                    value: compact(summary.pointsReceived),
+                    subtitle: `${pointsTrend.pct}% ${pointsTrend.up ? 'up' : 'down'} vs last ${dateRange} days`,
                     trend: pointsTrend,
                     palPoints: true,
                     iconBg: '#F7F6F1',
@@ -527,7 +457,7 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
                   <TouchableOpacity
                     key={m.key}
                     style={styles.fiveMetricCard}
-                    onPress={() => showMetricDetail(m.label, m.value, m.trend)}
+                    onPress={() => showMetricDetail(m.label, m.value, m.subtitle)}
                     activeOpacity={0.85}
                   >
                     <View style={styles.metricCardHeaderRow}>
@@ -542,14 +472,22 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
                     </View>
                     <Text style={styles.metricFiveValue}>{m.value}</Text>
                     <View style={styles.trendFiveRow}>
-                      <Ionicons
-                        name={m.trend.up ? 'arrow-up' : 'arrow-down'}
-                        size={11}
-                        color={m.trend.up ? C.success : '#C94A4A'}
-                      />
-                      <Text style={[styles.trendFiveText, { color: m.trend.up ? C.success : '#C94A4A' }]}>
-                        {m.trend.pct}% vs last {dateRange} days
-                      </Text>
+                      {m.trend ? (
+                        <>
+                          <Ionicons
+                            name={m.trend.up ? 'arrow-up' : 'arrow-down'}
+                            size={11}
+                            color={m.trend.up ? C.success : '#C94A4A'}
+                          />
+                          <Text style={[styles.trendFiveText, { color: m.trend.up ? C.success : '#C94A4A' }]}>
+                            {m.trend.pct}% vs last {dateRange} days
+                          </Text>
+                        </>
+                      ) : (
+                        <Text style={[styles.trendFiveText, { color: C.textSecondary }]}>
+                          {m.subtitle}
+                        </Text>
+                      )}
                     </View>
                   </TouchableOpacity>
                 ))}
@@ -558,10 +496,8 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
               {/* Multi-Line Performance Graph */}
               <View style={styles.graphLegendRow}>
                 {[
-                  { color: '#111111', label: 'Profile Views' },
-                  { color: '#111111', label: 'Offer Views' },
                   { color: '#6B6B6B', label: 'Users Used Offer' },
-                  { color: '#B7791F', label: 'PalPoints Redeemed' },
+                  { color: '#B7791F', label: 'Offer Redemptions' },
                 ].map((l) => (
                   <View key={l.label} style={styles.legendItem}>
                     <View style={[styles.legendDot, { backgroundColor: l.color }]} />
@@ -570,23 +506,29 @@ export default function VendorAnalyticsScreen({ onBack: _onBack, vendorId, vendo
                 ))}
               </View>
 
-              <MultiLineChart
-                width={chartWidth}
-                series={[
-                  { color: '#111111', values: chartData.views.map(v => Math.round(v * 1.45)) },
-                  { color: '#111111', values: chartData.views },
-                  { color: '#6B6B6B', values: chartData.visitors },
-                  { color: '#B7791F', values: chartData.redeems.map(r => r * 15) },
-                ]}
-                labels={chartData.labels}
-              />
+              {summary.usedOffers === 0 ? (
+                <View style={{ paddingVertical: 28, alignItems: 'center' }}>
+                  <Text style={styles.historyEmptyText}>
+                    No redemptions recorded in the last {dateRange} days yet.
+                  </Text>
+                </View>
+              ) : (
+                <MultiLineChart
+                  width={chartWidth}
+                  series={[
+                    { color: '#6B6B6B', values: chartData.customersSeries },
+                    { color: '#B7791F', values: chartData.redeemsSeries },
+                  ]}
+                  labels={chartData.labels}
+                />
+              )}
 
               {/* Insight Banner */}
               <View style={styles.insightBanner}>
                 <Ionicons name="bulb-outline" size={16} color="#111111" />
                 <Text style={styles.insightBannerText}>
                   <Text style={{ fontWeight: '800', color: '#000000' }}>Insight: </Text>
-                  Your profile views and PalPoints redemptions are up! Keep promoting offers to convert more customers.
+                  {insightText}
                 </Text>
               </View>
             </View>

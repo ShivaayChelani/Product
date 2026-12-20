@@ -43,6 +43,8 @@ import {
   formatTime12,
   isDateOnOrAfter,
   isDraftDirty,
+  isScheduleEndAfterStart,
+  suggestDefaultEndTime,
   todayIso,
   validateEventDraft,
   type EventDraft,
@@ -354,7 +356,7 @@ export default function AddEventScreen() {
                     testID="add-event-start-date"
                   >
                     <Icon name="calendar-outline" size={17} color={EVENT_COLORS.textSecondary} />
-                    <Text style={[styles.selectText, !draft.startDate && styles.placeholder]}>
+                    <Text style={[styles.selectText, !draft.startDate && styles.placeholder]} numberOfLines={1}>
                       {draft.startDate ? formatDisplayDate(draft.startDate) : 'DD MMM YYYY'}
                     </Text>
                   </Pressable>
@@ -370,7 +372,7 @@ export default function AddEventScreen() {
                     testID="add-event-end-date"
                   >
                     <Icon name="calendar-outline" size={17} color={EVENT_COLORS.textSecondary} />
-                    <Text style={[styles.selectText, !draft.endDate && styles.placeholder]}>
+                    <Text style={[styles.selectText, !draft.endDate && styles.placeholder]} numberOfLines={1}>
                       {draft.endDate ? formatDisplayDate(draft.endDate) : 'DD MMM YYYY'}
                     </Text>
                   </Pressable>
@@ -389,8 +391,8 @@ export default function AddEventScreen() {
                     testID="add-event-start-time"
                   >
                     <Icon name="time-outline" size={17} color={EVENT_COLORS.textSecondary} />
-                    <Text style={[styles.selectText, !draft.startTime && styles.placeholder]}>
-                      {draft.startTime ? formatTime12(draft.startTime) : 'h:mm AM/PM'}
+                    <Text style={[styles.selectText, !draft.startTime && styles.placeholder]} numberOfLines={1}>
+                      {draft.startTime ? formatTime12(draft.startTime) : 'Select time'}
                     </Text>
                   </Pressable>
                 </Field>
@@ -405,8 +407,8 @@ export default function AddEventScreen() {
                     testID="add-event-end-time"
                   >
                     <Icon name="time-outline" size={17} color={EVENT_COLORS.textSecondary} />
-                    <Text style={[styles.selectText, !draft.endTime && styles.placeholder]}>
-                      {draft.endTime ? formatTime12(draft.endTime) : 'h:mm AM/PM'}
+                    <Text style={[styles.selectText, !draft.endTime && styles.placeholder]} numberOfLines={1}>
+                      {draft.endTime ? formatTime12(draft.endTime) : 'Select time'}
                     </Text>
                   </Pressable>
                 </Field>
@@ -716,11 +718,35 @@ export default function AddEventScreen() {
               return;
             }
             patch({ endDate: iso });
+            if (
+              draft.startTime
+              && draft.endTime
+              && isScheduleEndAfterStart(draft.startDate, iso, draft.startTime, draft.endTime)
+            ) {
+              setErrors(prev => {
+                if (!prev.endTime) return prev;
+                const next = { ...prev };
+                delete next.endTime;
+                return next;
+              });
+            }
           } else {
             // Moving the start past a stored end would break the invariant.
             const endDate =
               draft.endDate && !isDateOnOrAfter(draft.endDate, iso) ? '' : draft.endDate;
             patch({ startDate: iso, endDate });
+            if (
+              draft.startTime
+              && draft.endTime
+              && isScheduleEndAfterStart(iso, endDate, draft.startTime, draft.endTime)
+            ) {
+              setErrors(prev => {
+                if (!prev.endTime) return prev;
+                const next = { ...prev };
+                delete next.endTime;
+                return next;
+              });
+            }
           }
           setDateTarget(null);
         }}
@@ -730,19 +756,38 @@ export default function AddEventScreen() {
       <EventTimeModal
         visible={timeTarget !== null}
         title={timeTarget === 'endTime' ? 'End time' : 'Start time'}
-        value={timeTarget === 'endTime' ? draft.endTime || '18:00' : draft.startTime || '09:00'}
+        value={
+          timeTarget === 'endTime'
+            ? draft.endTime || suggestDefaultEndTime(draft.startDate, draft.endDate, draft.startTime)
+            : draft.startTime || '09:00'
+        }
+        validateSelection={
+          timeTarget === 'endTime'
+            ? hhmm => {
+                if (
+                  draft.startTime
+                  && !isScheduleEndAfterStart(draft.startDate, draft.endDate, draft.startTime, hhmm)
+                ) {
+                  return 'End time must be after the start time.';
+                }
+                return null;
+              }
+            : undefined
+        }
         onSelect={hhmm => {
           if (timeTarget === 'endTime') {
-            if (draft.startTime && hhmm <= draft.startTime) {
+            patch({ endTime: hhmm });
+          } else {
+            patch({ startTime: hhmm });
+            if (
+              draft.endTime
+              && !isScheduleEndAfterStart(draft.startDate, draft.endDate, hhmm, draft.endTime)
+            ) {
               setErrors(prev => ({
                 ...prev,
                 endTime: 'End time must be after the start time.',
               }));
-              return;
             }
-            patch({ endTime: hhmm });
-          } else {
-            patch({ startTime: hhmm });
           }
         }}
         onClose={() => setTimeTarget(null)}
@@ -861,8 +906,8 @@ const styles = StyleSheet.create({
   },
   inputMulti: { minHeight: 76 },
   inputTall: { minHeight: 132, paddingTop: 12 },
-  selectRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  selectText: { flex: 1, fontSize: 14.5, color: EVENT_COLORS.text, fontWeight: '600' },
+  selectRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11 },
+  selectText: { flex: 1, fontSize: 13.5, color: EVENT_COLORS.text, fontWeight: '600' },
   placeholder: { color: '#6B6B6B', fontWeight: '500' },
   pairRow: { flexDirection: 'row', gap: 10 },
   pairItem: { flex: 1 },

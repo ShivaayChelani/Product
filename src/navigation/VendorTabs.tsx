@@ -11,11 +11,6 @@ import { useUserContext } from '../context/UserContext';
 import { UserProfile } from '../types';
 import { useDataContext } from '../context/DataContext';
 import { useLazyScreen } from '../utils/useLazyScreen';
-import {
-  VENDOR_TAB_BAR_BOTTOM_GAP,
-  VENDOR_TAB_BAR_HEIGHT,
-} from '../design/vendorLayout';
-import { MIN_TOUCH } from '../design/responsive';
 
 const Tab = createBottomTabNavigator<VendorTabParamList>();
 type RootNav = NativeStackNavigationProp<RootStackParamList>;
@@ -43,7 +38,7 @@ function useVendorIds() {
 
 function VendorHomeTab() {
   const navigation = useNavigation<RootNav>();
-  const { vendorId, vendorName, currentVendor, handleLogout } = useVendorIds();
+  const { handleLogout } = useVendorIds();
   const Screen = useLazyScreen(() => require('../screens/VendorDashboardScreen'));
 
   return (

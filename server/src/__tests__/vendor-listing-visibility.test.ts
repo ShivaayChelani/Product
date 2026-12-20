@@ -18,7 +18,6 @@ describe('Public vendor listing entitlement', () => {
   let liveUserId = '';
   let staleUserId = '';
   let hiddenUserId = '';
-  let liveSubId = '';
   let vendorPlanId = '';
 
   async function vendorPlan(): Promise<string> {
@@ -118,8 +117,7 @@ describe('Public vendor listing entitlement', () => {
       },
     });
     liveId = live.id;
-    const liveSub = await grantLiveVendorSub(liveUser.id);
-    liveSubId = liveSub.id;
+    await grantLiveVendorSub(liveUser.id);
 
     const staleUser = await prisma.user.create({
       data: { email: `${stamp}-stale@example.test`, password: 'hash', name: 'Stale Vendor' },

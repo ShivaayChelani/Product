@@ -1,21 +1,10 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Icon from 'react-native-vector-icons/Ionicons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  MAIN_TAB_BAR_HEIGHT,
-  MAIN_TAB_FAB_OVERHANG,
-  MAIN_TAB_BAR_BOTTOM_GAP,
-} from '../design/tabBarLayout';
-import { MIN_TOUCH } from '../design/responsive';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { MainTabParamList, RootStackParamList } from './types';
 import { useUserContext } from '../context/UserContext';
-import { PalPointsBalanceCard } from '../components/home/PalPointsBalanceCard';
-import { PalPointsIcon } from '../components/PalPointsIcon';
 import { BottomNavigation } from '../components/navigation/BottomNavigation';
 import { useLocationContext } from '../context/LocationContext';
 import { useDataContext } from '../context/DataContext';
@@ -27,9 +16,9 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 type RootNav = NativeStackNavigationProp<RootStackParamList>;
 type TabName = 'Home' | 'Explore' | 'Map' | 'Itinerary' | 'Profile';
 
-const TAB_ICONS: Record<TabName, { active: string; inactive: string; label: string }> = {
+const _TAB_ICONS: Record<TabName, { active: string; inactive: string; label: string }> = {
   Home:      { active: 'home',      inactive: 'home-outline',      label: 'Home' },
-  Explore:   { active: 'film', inactive: 'film-outline', label: 'Moments' },
+  Explore:   { active: 'film',      inactive: 'film-outline',      label: 'Moments' },
   Map:       { active: 'map',       inactive: 'map-outline',       label: 'Map' },
   Itinerary: { active: 'briefcase', inactive: 'briefcase-outline', label: 'Trips' },
   Profile:   { active: 'person',    inactive: 'person-outline',    label: 'Profile' },
@@ -277,7 +266,7 @@ function ProfileTabWrapper() {
   );
 }
 
-function CustomTabBar({ state, navigation }: BottomTabBarProps) {
+function CustomTabBar({ state }: BottomTabBarProps) {
   const routeName = state.routes[state.index].name;
   
   let activeTab: any = 'home';
@@ -387,78 +376,3 @@ export default function MainTabs() {
     </MainTabsContext.Provider>
   );
 }
-
-const styles = StyleSheet.create({
-  customTabBar: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    borderRadius: 32,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    height: MAIN_TAB_BAR_HEIGHT,
-    backgroundColor: '#000000',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 24,
-    elevation: 10,
-  },
-  tabItem: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100%',
-    minHeight: MIN_TOUCH,
-  },
-  tabContentInner: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    paddingTop: 4,
-  },
-  tabLabel: {
-    fontSize: 10,
-    marginTop: 3,
-    textAlign: 'center',
-    fontWeight: '600',
-  },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#FFFFFF',
-    marginTop: 3,
-  },
-  centerButtonWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    height: '100%',
-    paddingTop: 0,
-    minHeight: MIN_TOUCH,
-  },
-  centerButton: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: '#000000',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 10,
-  },
-  centerLabel: {
-    marginTop: -10,
-    fontSize: 10,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-});

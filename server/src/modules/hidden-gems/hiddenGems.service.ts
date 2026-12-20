@@ -745,7 +745,6 @@ export const hiddenGemsService = {
     const reason = input.reason?.trim() || 'Unpublished by admin';
     
     // Revoke any points previously awarded for this hidden gem
-    let revoked = 0;
     const pointTag = (place.tags || []).find(t => t.startsWith(META_PREFIX.points));
     if (pointTag && place.submittedById) {
       const awarded = parseInt(pointTag.replace(META_PREFIX.points, ''), 10);
@@ -761,7 +760,6 @@ export const hiddenGemsService = {
               palPoints: -debit,
               reason: `Hidden Gem Unpublished: ${place.name}`,
             });
-            revoked = debit;
           }
         } catch (err) {
           logger.error({ err, placeId: id }, 'Failed to revoke points on unpublish');

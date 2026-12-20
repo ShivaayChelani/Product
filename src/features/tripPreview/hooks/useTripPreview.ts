@@ -18,12 +18,14 @@ export function useTripPreview(tripId: string | undefined) {
     staleTime: 30_000,
   });
 
+  const { refetch } = query;
+
   useFocusEffect(
     useCallback(() => {
       if (tripId) {
-        void query.refetch();
+        void refetch();
       }
-    }, [tripId, query.refetch]),
+    }, [tripId, refetch]),
   );
 
   return query;

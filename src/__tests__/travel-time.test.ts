@@ -123,4 +123,66 @@ describe('travel time', () => {
     expect(result1).toEqual(result2);
     expect((require('../services/routing/osrmService') as any).getOSRMRoute).toHaveBeenCalledTimes(1);
   });
+
+  it('supports walking mode end-to-end with walking speed calibration and fallback', async () => {
+    (require('../services/routing/osrmService') as any).getOSRMRoute.mockResolvedValue({
+      distanceMeters: 250,
+      durationSeconds: 195,
+      geometry: [[77.6994, 27.5814], [77.6987, 27.5873]],
+      profile: 'walking',
+      source: 'routing',
+    });
+
+    const A = { latitude: 27.5814, longitude: 77.6994 };
+    const B = { latitude: 27.5831, longitude: 77.6998 };
+
+    const routed = await getEstimatedTravelTime({ origin: A, destination: B, mode: 'walking' });
+    expect(routed).toEqual({
+      distanceMeters: 250,
+      durationSeconds: 195,
+      source: 'routing',
+      provider: 'osrm',
+    });
+    expect((require('../services/routing/directionsService') as any).getBackendDirectionsRoute).toHaveBeenCalledWith(
+      A.latitude, A.longitude, B.latitude, B.longitude, 'walking',
+    );
+    expect((require('../services/routing/osrmService') as any).getOSRMRoute).toHaveBeenCalledWith(
+      A.latitude, A.longitude, B.latitude, B.longitude, 'walking',
+    );
+
+    _resetTravelTimeCacheForTests();
+    (require('../services/routing/osrmService') as any).getOSRMRoute.mockResolvedValue(null);
+    const fallback = await getEstimatedTravelTime({ origin: A, destination: B, mode: 'walking' });
+    expect(fallback?.source).toBe('fallback');
+    // ~200m straight -> ~250m path -> ~200s (~3 min), never inflated to 10 min
+    expect(fallback!.durationSeconds).toBeLessThan(300);
+  });
+
+  it('preserves backend provider when server resolves OSRM fallback and calibrates mixed corridors accurately', async () => {
+    (require('../services/routing/directionsService') as any).getBackendDirectionsRoute.mockResolvedValueOnce({
+      distanceMeters: 21111,
+      durationSeconds: 2299,
+      geometry: [[79.988, 23.298], [79.9084, 23.1484]],
+      profile: 'driving',
+      source: 'routing',
+      provider: 'osrm',
+    });
+
+    const result = await getEstimatedTravelTime({
+      origin: { latitude: 23.298, longitude: 79.988 },
+      destination: { latitude: 23.1484, longitude: 79.9084 },
+      mode: 'driving',
+    });
+    expect(result).toEqual({
+      distanceMeters: 21111,
+      durationSeconds: 2299,
+      source: 'routing',
+      provider: 'osrm',
+    });
+
+    // Mixed corridor 21.1 km scales naturally above raw free-flow without flattening to 30 km/h across all distances
+    const mixedSeconds = calibrateOsrmDrivingSeconds(21111, 1173);
+    expect(mixedSeconds).toBeGreaterThan(1500);
+    expect(mixedSeconds).toBeLessThan(2400);
+  });
 });

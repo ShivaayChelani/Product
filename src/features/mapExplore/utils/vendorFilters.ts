@@ -15,7 +15,10 @@ export function isPublicVendorOfferLive(offer: VendorPublicOffer, now = new Date
   if (!offer?.id) return false;
   if (offer.validTill) {
     const end = new Date(offer.validTill);
-    if (!Number.isNaN(end.getTime()) && end < now) return false;
+    if (!Number.isNaN(end.getTime())) {
+      end.setHours(23, 59, 59, 999);
+      if (end < now) return false;
+    }
   }
   return true;
 }

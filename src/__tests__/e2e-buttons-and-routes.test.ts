@@ -13,15 +13,22 @@ describe('End-to-end routes & interactive button audit', () => {
     const rewards = readSrc('screens/RewardsScreen.tsx');
     expect(rewards).not.toMatch(/navigate\(['"]HiddenGems['"]\)/);
     expect(rewards).toMatch(/navigate\(['"]AddHiddenGem['"]\)/);
-    expect(rewards).toMatch(/onToggleSave=\{handleToggleSave\}/);
+    expect(rewards).not.toMatch(/onToggleSave|favoriteBtn/);
   });
 
-  it('HomeScreen vendor offer heart buttons are wired to toggleSavedOffer', () => {
+  it('HomeScreen, NearbyPlaceCard, SearchScreen, and reward cards do not show like/save heart buttons', () => {
     const home = readSrc('screens/HomeScreen.tsx');
-    const heartMatches = home.match(/style=\{styles\.offerHeartBtn\}/g) || [];
-    expect(heartMatches.length).toBeGreaterThanOrEqual(2);
-    const wiredMatches = home.match(/handleToggleSavedOffer\(offer\.id\)/g) || [];
-    expect(wiredMatches.length).toBe(heartMatches.length);
+    expect(home).not.toMatch(/heartButton|offerHeartBtn|toggleWishlistId|toggleSavedOfferId/);
+    expect(home).toMatch(/addPhotoPaddingBottom=\{46\}/);
+
+    const nearbyCard = readSrc('components/home/NearbyPlaceCard.tsx');
+    expect(nearbyCard).not.toMatch(/heartBtn|heart-outline/);
+
+    const featuredCard = readSrc('components/rewards/FeaturedOfferCard.tsx');
+    expect(featuredCard).not.toMatch(/favoriteBtn|heart-outline/);
+
+    const offerCard = readSrc('components/rewards/OfferCard.tsx');
+    expect(offerCard).not.toMatch(/favoriteBtn|heart-outline/);
   });
 
   it('SpotDetailScreen Nearby Vendors & Discover Moments buttons navigate properly', () => {
@@ -81,5 +88,23 @@ describe('End-to-end routes & interactive button audit', () => {
     expect(view).toMatch(/onStopPress\s*\?\s*onStopPress\(stop\)\s*:\s*onStopMenu\?\.\(stop\)/);
     expect(view).toMatch(/onRegenerateDay\(/);
     expect(view).toMatch(/onViewInsights/);
+  });
+
+  it('records offer views on VendorOfferDetailScreen load and clicks across offer entry points', () => {
+    const detail = readSrc('screens/VendorOfferDetailScreen.tsx');
+    expect(detail).toMatch(/vendorsApi\.recordOfferView\(detail\.id\)/);
+    expect(detail).toMatch(/vendorsApi\.recordOfferClick\(/);
+
+    const home = readSrc('screens/HomeScreen.tsx');
+    expect(home).toMatch(/vendorsApi\.recordOfferClick\(offerId\)/);
+
+    const offers = readSrc('screens/VendorOffersScreen.tsx');
+    expect(offers).toMatch(/vendorsApi\.recordOfferClick\(offerId\)/);
+
+    const rootNav = readSrc('navigation/RootNavigator.tsx');
+    expect(rootNav).toMatch(/vendorsApi\.recordOfferClick\(offerId\)/);
+
+    const map = readSrc('screens/MapScreen.tsx');
+    expect(map).toMatch(/vendorsApi\.recordOfferClick\(offerId\)/);
   });
 });

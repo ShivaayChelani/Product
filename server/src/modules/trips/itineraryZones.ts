@@ -63,8 +63,12 @@ export function distanceFromPoint(p: LatLng, place: ClusterPlace): number {
   return haversineKm(p.lat, p.lng, place.latitude, place.longitude);
 }
 
-/** Travel time estimate including a fixed parking/walk-in buffer. */
+/** Travel time estimate (walkable pace < 0.8 km; driving speed + parking buffer >= 0.8 km). */
 export function estimateTravelMinutes(distKm: number, speedKmh: number): number {
+  if (!Number.isFinite(distKm) || distKm <= 0) return 0;
+  if (distKm < 0.8) {
+    return Math.max(2, Math.round(((distKm * 1.25) / 4.5) * 60));
+  }
   const speed = Math.max(4, speedKmh);
   return Math.round((distKm / speed) * 60) + 10;
 }

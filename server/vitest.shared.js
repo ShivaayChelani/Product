@@ -101,6 +101,7 @@ export const UNIT_TEST_FILES = [
   'src/__tests__/places-public-visibility.test.ts',
   'src/__tests__/plan-catalog.test.ts',
   'src/__tests__/vendor-public-visibility.unit.test.ts',
+  'src/__tests__/offer-eligibility.unit.test.ts',
   'src/__tests__/vendor-tagged-reels.unit.test.ts',
   'src/__tests__/vendor-reel-idempotency.unit.test.ts',
   'src/__tests__/reel-video-upload-options.unit.test.ts',

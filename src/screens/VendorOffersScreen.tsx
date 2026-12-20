@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '../utils/Icons';
 import { colors, spacing, borderRadius, shadows } from '../config/theme';
@@ -21,6 +21,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomSafePadding } from '../design/responsive';
 import { RootStackParamList } from '../navigation/types';
 import { rewardsApi } from '../services/api/rewards';
+import { vendorsApi } from '../services/api/vendors';
+import { getVendorMapVersion } from '../utils/mapViewportManager';
 
 interface VendorOffersScreenProps {
   user: UserProfile;
@@ -81,11 +83,13 @@ export default function VendorOffersScreen({
   const [remoteOffers, setRemoteOffers] = useState<VendorOffer[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const lastVendorVersionRef = useRef(getVendorMapVersion());
 
   const loadPublicOffers = useCallback(async () => {
     try {
       const res = await rewardsApi.listOffers({ limit: 50 });
       setRemoteOffers((res.data || []).map(mapRewardOfferToVendorOffer));
+      lastVendorVersionRef.current = getVendorMapVersion();
     } catch {
       // Keep prop/seed offers on failure
     } finally {
@@ -99,6 +103,14 @@ export default function VendorOffersScreen({
     setLoading(true);
     void loadPublicOffers();
   }, [loadPublicOffers]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (getVendorMapVersion() !== lastVendorVersionRef.current) {
+        void loadPublicOffers();
+      }
+    }, [loadPublicOffers]),
+  );
 
   const getVendorById = (id: string) => vendors.find(p => p.id === id);
 
@@ -123,6 +135,7 @@ export default function VendorOffersScreen({
   const filterCategories = FILTERS;
 
   const openOfferDetail = (offerId: string) => {
+    vendorsApi.recordOfferClick(offerId).catch(() => {});
     navigation.navigate('VendorOfferDetail', { offerId });
   };
 

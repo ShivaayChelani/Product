@@ -801,10 +801,6 @@ describe('SAMPLE ITINERARY TRACES (city scenarios)', () => {
       let prev = pd.dayStart;
       for (let i = 0; i < pd.stops.length; i++) {
         const s = pd.stops[i];
-        const dist = haversineApproxKm(
-          { ...s, latitude: prev.lat, longitude: prev.lng } as any,
-          s,
-        );
         // fix distance calc
         const R = 6371;
         const toRad = (d: number) => (d * Math.PI) / 180;

@@ -281,7 +281,7 @@ export default function AITripPlannerScreen({
     if (params?.days) {
       handleSetDays(Number(params.days));
     }
-  }, [route?.params]);
+  }, [route?.params, setDestination]);
 
   const palPoints = user?.totalPoints ?? 0;
   const { suggestions, loading: suggestLoading, clear: clearSuggestions } = useDestinationAutocomplete(

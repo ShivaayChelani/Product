@@ -2,9 +2,8 @@
  * 12-hour time picker modal for the Add Event form.
  *
  * Two scrollable columns (hour / minute on a 5-minute grid) plus an AM/PM
- * toggle, because the app has no native time-picker module. Selection is
- * applied immediately and `onSelect` fires with a zero-padded "HH:MM" 24-hour
- * string — the only format the server's `normalizeEventTime` accepts.
+ * toggle. Users can freely adjust Hour, Minute, and AM/PM in any order and
+ * commit cleanly on Done without mid-gesture rejection.
  */
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -22,22 +21,32 @@ type Props = {
   visible: boolean;
   title: string;
   value: string;
+  validateSelection?: (hhmm: string) => string | null;
   onSelect: (hhmm: string) => void;
   onClose: () => void;
 };
 
-export default function EventTimeModal({ visible, title, value, onSelect, onClose }: Props) {
+export default function EventTimeModal({
+  visible,
+  title,
+  value,
+  validateSelection,
+  onSelect,
+  onClose,
+}: Props) {
   const [hour12, setHour12] = useState(9);
   const [minute, setMinute] = useState(0);
   const [period, setPeriod] = useState<'AM' | 'PM'>('AM');
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
     const parts = hhmmToParts(value);
     setHour12(parts.hour12);
     // Snap an off-grid minute (e.g. 09:37) to the nearest 5 for the wheel.
-    setMinute(Math.round(parts.minute / 5) * 5 % 60);
+    setMinute((Math.round(parts.minute / 5) * 5) % 60);
     setPeriod(parts.period);
+    setInlineError(null);
   }, [visible, value]);
 
   const apply = (next: { hour12?: number; minute?: number; period?: 'AM' | 'PM' }) => {
@@ -47,8 +56,21 @@ export default function EventTimeModal({ visible, title, value, onSelect, onClos
     setHour12(h);
     setMinute(m);
     setPeriod(p);
-    onSelect(partsToHhmm(h, m, p));
+    setInlineError(validateSelection ? validateSelection(partsToHhmm(h, m, p)) : null);
   };
+
+  const handleConfirm = () => {
+    const chosen = partsToHhmm(hour12, minute, period);
+    const err = validateSelection ? validateSelection(chosen) : null;
+    if (err) {
+      setInlineError(err);
+      return;
+    }
+    onSelect(chosen);
+    onClose();
+  };
+
+  const currentHhmm = partsToHhmm(hour12, minute, period);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -68,7 +90,8 @@ export default function EventTimeModal({ visible, title, value, onSelect, onClos
             </Pressable>
           </View>
 
-          <Text style={styles.preview}>{formatTime12(partsToHhmm(hour12, minute, period))}</Text>
+          <Text style={styles.preview}>{formatTime12(currentHhmm)}</Text>
+          {inlineError ? <Text style={styles.errorHint}>{inlineError}</Text> : null}
 
           <View style={styles.columns}>
             <ScrollView style={styles.column} contentContainerStyle={styles.columnContent}>
@@ -118,7 +141,7 @@ export default function EventTimeModal({ visible, title, value, onSelect, onClos
             </View>
           </View>
 
-          <Pressable style={styles.doneBtn} onPress={onClose} accessibilityRole="button">
+          <Pressable style={styles.doneBtn} onPress={handleConfirm} accessibilityRole="button">
             <Text style={styles.doneText}>Done</Text>
           </Pressable>
         </Pressable>
@@ -148,9 +171,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: EVENT_COLORS.accent,
     textAlign: 'center',
-    marginVertical: 8,
+    marginTop: 8,
+    marginBottom: 4,
   },
-  columns: { flexDirection: 'row', gap: 8, height: 196 },
+  errorHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#C94A4A',
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  columns: { flexDirection: 'row', gap: 8, height: 196, marginTop: 4 },
   column: { flex: 1, borderRadius: 14, backgroundColor: '#F7F6F1' },
   columnContent: { paddingVertical: 6, gap: 4 },
   periodColumn: { width: 74, justifyContent: 'center', gap: 8 },
@@ -160,14 +191,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginHorizontal: 6,
   },
-  periodOption: { paddingVertical: 12, borderRadius: 12, backgroundColor: '#F7F6F1' },
+  periodOption: {
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: '#F7F6F1',
+    alignItems: 'center',
+  },
   optionActive: { backgroundColor: EVENT_COLORS.accent },
-  optionText: { fontSize: 15, fontWeight: '600', color: EVENT_COLORS.textBody },
+  optionText: { fontSize: 16, fontWeight: '700', color: EVENT_COLORS.text },
   optionTextActive: { color: '#FFFFFF' },
   doneBtn: {
     marginTop: 14,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 12,
     backgroundColor: EVENT_COLORS.accent,
     alignItems: 'center',
     justifyContent: 'center',

@@ -426,7 +426,7 @@ describe('Treasure Hunt scoring — canonical riddle reward = 20 pts, no complet
     setupState();
     const wrongLang = await submit('hunt-1', 'r1', 'hooghly river', 'hi');
     expect(wrongLang.correct).toBe(false);
-    const ctx = setupState(); // fresh for isolation
+    setupState(); // fresh for isolation
     const hiTypo = await submit('hunt-1', 'r1', 'हुगली नदि', 'hi');
     expect(hiTypo.correct).toBe(true);
     expect(hiTypo.rewardCoins).toBe(20);

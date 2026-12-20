@@ -1,7 +1,6 @@
 /** Community Event card shared by the Events feed and Home's event strip. */
 import React, { memo } from 'react';
 import {
-  Image,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -23,7 +22,6 @@ import {
   formatEventTimeRange,
 } from './eventFormat';
 import { palette } from '../../config/theme';
-import { sizedImageSource } from '../../utils/imageUrl';
 import { ReliableImage } from '../../components/ui/ReliableImage';
 
 export const EVENT_COLORS = {
@@ -57,7 +55,6 @@ type Props = {
 function EventCardComponent({ event, onPress, layout = 'feed', style }: Props) {
   const image = eventImage(event);
   const imageUri = image || undefined;
-  const [imageFailed, setImageFailed] = React.useState(false);
   const when = formatEventDateRange(event.startDate, event.endDate);
   const timeRange = formatEventTimeRange(event.startTime, event.endTime);
   const schedule = formatEventFullSchedule(event);
@@ -92,7 +89,9 @@ function EventCardComponent({ event, onPress, layout = 'feed', style }: Props) {
             style={styles.image}
             containerStyle={StyleSheet.absoluteFillObject}
             resizeMode="cover"
-            onError={() => setImageFailed(true)}
+            onError={() => {
+              if (__DEV__) console.warn('[EventCard] strip image load failed:', event.id);
+            }}
           />
           <View style={styles.stripNameScrim}>
             <Text style={styles.stripName} numberOfLines={2}>
@@ -125,7 +124,9 @@ function EventCardComponent({ event, onPress, layout = 'feed', style }: Props) {
           style={styles.image}
           containerStyle={StyleSheet.absoluteFillObject}
           resizeMode="cover"
-          onError={() => setImageFailed(true)}
+          onError={() => {
+            if (__DEV__) console.warn('[EventCard] card image load failed:', event.id);
+          }}
         />
         <EventBadges
           lifecycle={lifecycle}

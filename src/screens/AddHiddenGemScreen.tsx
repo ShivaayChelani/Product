@@ -1,17 +1,17 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Image, ImageBackground, Modal, KeyboardAvoidingView, Platform } from 'react-native';
-import { colors, spacing, borderRadius } from '../config/theme';
 import { MaterialIcons } from '../utils/Icons';
 import { HiddenGemCategory, HiddenGemSubmission } from '../types';
 import Geolocation from 'react-native-geolocation-service';
 import { hiddenGemsApi } from '../services/api';
 import { uploadApi } from '../services/api/upload';
-import { apiClient } from '../services/api/client';
 import { matchIndianState } from '../services/location/reverseGeocodeAddress';
 import { useUserContext } from '../context/UserContext';
 import * as ImagePicker from 'react-native-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomSafePadding } from '../design/responsive';interface AddHiddenGemScreenProps {
+import { useBottomSafePadding } from '../design/responsive';
+
+interface AddHiddenGemScreenProps {
   onBack: () => void;
   /** Optional local cache callback after successful API submit. */
   onSubmit?: (input: Omit<HiddenGemSubmission, 'id' | 'status' | 'submittedAt' | 'pointsReward'>) => void;
@@ -74,17 +74,6 @@ const TIME_PERIODS = [
   { value: 'Monsoon', label: 'Monsoon' },
   { value: 'Any', label: 'Any Time' },
 ] as const;
-
-const PERIOD_TIME_DEFAULTS: Record<string, { from: string; to: string }> = {
-  Morning: { from: '08:00 AM', to: '11:00 AM' },
-  Afternoon: { from: '12:00 PM', to: '04:00 PM' },
-  Evening: { from: '04:00 PM', to: '07:00 PM' },
-  Night: { from: '07:00 PM', to: '11:00 PM' },
-  Sunrise: { from: '05:00 AM', to: '07:00 AM' },
-  Sunset: { from: '05:00 PM', to: '07:00 PM' },
-  Monsoon: { from: '08:00 AM', to: '06:00 PM' },
-  Any: { from: '08:00 AM', to: '08:00 PM' },
-};
 
 export default function AddHiddenGemScreen({ onBack, onSubmit, userId, userName }: AddHiddenGemScreenProps) {
   const insets = useSafeAreaInsets();

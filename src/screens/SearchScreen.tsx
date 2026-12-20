@@ -186,11 +186,6 @@ function ResultCard({
             <Text style={styles.cityMismatchText}>Different city</Text>
           </View>
         ) : null}
-        {!showAddAction ? (
-          <View style={styles.bookmarkBtn} pointerEvents="none">
-            <Icon name="heart-outline" size={16} color={C.primary} />
-          </View>
-        ) : null}
       </View>
       <View style={styles.cardBody}>
         <Text style={styles.cardTitle} numberOfLines={1}>
@@ -657,10 +652,13 @@ export default function SearchScreen({
 
   const cityFilterActive = isCityFilterActive(isReplaceMode ? 'replace' : isItineraryMode ? 'itinerary' : undefined, destination);
 
-  const placeMatchesKnownCity = (item: { city?: string; state?: string; name?: string }) => {
-    if (!cityFilterActive || !destination) return true;
-    return placeBelongsToDestination(item, destination);
-  };
+  const placeMatchesKnownCity = useCallback(
+    (item: { city?: string; state?: string; name?: string }) => {
+      if (!cityFilterActive || !destination) return true;
+      return placeBelongsToDestination(item, destination);
+    },
+    [cityFilterActive, destination],
+  );
 
   const rowBuildOptions = useMemo(
     () => ({
@@ -702,7 +700,7 @@ export default function SearchScreen({
       });
     }
     return rows;
-  }, [cityResults, rowBuildOptions, excludePlaceIds, activeFilter, cityFilterActive, isReplaceMode, destination]);
+  }, [cityResults, excludePlaceIds, activeFilter, cityFilterActive, isReplaceMode, placeMatchesKnownCity]);
 
   const handleResultPress = (type: string, item: any) => {
     const placeId = item.placeId || item.id;
@@ -1264,19 +1262,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: C.surfaceMuted,
-  },
-  bookmarkBtn: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    borderWidth: 1,
-    borderColor: C.border,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   cardBody: {
     padding: 12,

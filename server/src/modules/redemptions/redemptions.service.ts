@@ -51,6 +51,7 @@ export const redemptionsService = {
           vendor_suspended_at: Date | null;
           vendor_code: string | null;
           vendor_subscription_status: string;
+          vendor_has_live_subscription?: boolean;
           valid_till: string | null;
           start_date: Date | null;
         }>>`
@@ -59,7 +60,15 @@ export const redemptionsService = {
                  o.valid_till, o.start_date,
                  v.business_name as business_name, v.status as vendor_status,
                  v.suspended_at as vendor_suspended_at, v.vendor_code as vendor_code,
-                 v.user_id as vendor_user_id, v.subscription_status as vendor_subscription_status
+                 v.user_id as vendor_user_id, v.subscription_status as vendor_subscription_status,
+                 EXISTS (
+                   SELECT 1
+                   FROM user_subscriptions us
+                   WHERE us.user_id = v.user_id
+                     AND us.audience = 'VENDOR'
+                     AND us.status IN ('ACTIVE', 'TRIALING')
+                     AND us.current_period_end >= NOW()
+                 ) as vendor_has_live_subscription
           FROM vendor_offers o
           JOIN vendors v ON v.id = o.vendor_id
           WHERE o.id = ${offerId}
@@ -89,6 +98,9 @@ export const redemptionsService = {
           suspendedAt: row.vendor_suspended_at,
           vendorCode: row.vendor_code,
           subscriptionStatus: row.vendor_subscription_status as VendorSubscriptionStatus,
+          ...(typeof row.vendor_has_live_subscription === 'boolean'
+            ? { hasLiveSubscription: row.vendor_has_live_subscription }
+            : {}),
         };
 
         if (offer.vendorUserId === userId) {

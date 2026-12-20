@@ -1,10 +1,8 @@
 import React, { memo } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { PressableScale } from './PressableScale';
-import ImageComingSoon from '../ui/ImageComingSoon';
-import { hasValidImageUrl, sizedImageSource } from '../../utils/imageUrl';
 import {
   getLuxuryTheme,
   luxuryCardShadow,
@@ -34,18 +32,16 @@ type Props = {
   item: NearbyPlaceItem;
   width: number;
   index: number;
-  isWishlisted: boolean;
+  isWishlisted?: boolean;
   onPress: () => void;
-  onToggleWishlist: () => void;
+  onToggleWishlist?: () => void;
 };
 
 function NearbyPlaceCardComponent({
   item,
   width,
   index,
-  isWishlisted,
   onPress,
-  onToggleWishlist,
 }: Props) {
   const navigation = useNavigation<any>();
   const theme = getLuxuryTheme('light');
@@ -88,19 +84,6 @@ function NearbyPlaceCardComponent({
               {item.distance}
             </Text>
           </View>
-          <TouchableOpacity
-            style={styles.heartBtn}
-            onPress={onToggleWishlist}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel={isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-          >
-            <Icon
-              name={isWishlisted ? 'heart' : 'heart-outline'}
-              size={18}
-              color={isWishlisted ? '#111111' : '#FFFFFF'}
-            />
-          </TouchableOpacity>
         </View>
         <View style={styles.meta}>
           <Text style={[LuxuryTypography.bodySemiBold, { color: theme.textPrimary }]} numberOfLines={2}>
@@ -159,17 +142,6 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: LuxuryRadii.pill,
     backgroundColor: 'rgba(255,255,255,0.92)',
-  },
-  heartBtn: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   meta: {
     paddingHorizontal: 14,

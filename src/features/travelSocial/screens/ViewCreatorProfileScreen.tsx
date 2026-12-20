@@ -208,7 +208,7 @@ export default function ViewCreatorProfileScreen({ username, onBack }: Props) {
 
   const publicProfileUrl = useMemo(
     () => (profile ? buildCreatorShareUrl({ id: profile.id, username: profile.username }) : null),
-    [profile?.id, profile?.username],
+    [profile],
   );
 
   const handleShareProfile = async () => {

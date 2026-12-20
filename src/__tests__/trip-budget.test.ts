@@ -1,6 +1,6 @@
 import {
   computeTripBudget,
-  TRANSPORT_COST_PER_KM,
+  TIER_RATES,
   parseEntryFee,
   getStopEntryFee,
 } from '../utils/tripBudget';
@@ -21,9 +21,11 @@ function makeStop(id: string, name: string, entryFee: number, km: number) {
 const baseTrip = {
   id: 'trip_a',
   destination: 'Jaipur',
+  days: 2,
   travelers: 'COUPLE',
   collaborators: [],
   transportation: ['CAR'],
+  budget: 'MEDIUM',
   totalDistance: null,
   tripDays: [
     {
@@ -38,83 +40,101 @@ const baseTrip = {
   ],
 } as unknown as TripPlan;
 
-describe('computeTripBudget authoritative total (entry + transport)', () => {
-  it('grandTotal = entryTotal(per-person × travellers) + transport, food excluded', () => {
+describe('computeTripBudget realistic complete estimate (entry + transport + food + stay)', () => {
+  it('includes entry fees, local transport (min daily floor or km rate), food, and multi-night stay', () => {
     const b = computeTripBudget(baseTrip);
+    const med = TIER_RATES.MEDIUM;
     expect(b.travellerCount).toBe(2);
+    expect(b.tier).toBe('MEDIUM');
     expect(b.entryTotalPerPerson).toBe(250);
     expect(b.entryTotal).toBe(500);
-    expect(b.transportTotal).toBe((5 + 12) * TRANSPORT_COST_PER_KM);
-    expect(b.foodTotal).toBe(600 * 2);
-    expect(b.grandTotal).toBe(b.entryTotal + b.transportTotal);
-    expect(b.grandTotal).toBe(500 + 136);
-    expect(b.grandTotal + b.foodTotal).toBeGreaterThan(b.grandTotal);
-    expect(b.scopeLabel).toBe('Entry + transport');
+    // 1 active day with stops -> Math.max(400, (5 + 12) * 12 = 204) = 400
+    expect(b.transportTotal).toBe(med.dailyLocalTransportMin);
+    expect(b.foodTotal).toBe(med.foodPerPersonPerDay * 2); // 1600
+    expect(b.nights).toBe(1);
+    expect(b.rooms).toBe(1);
+    expect(b.stayTotal).toBe(med.stayPerRoomPerNight); // 2500
+    expect(b.grandTotal).toBe(500 + 400 + 1600 + 2500); // 5000
+    expect(b.perPersonTotal).toBe(2500);
+    expect(b.scopeLabel).toBe('Entry, transport, food & stay');
   });
 
-  it('dayTotal = dayEntry × travellers + transport, food kept separate', () => {
-    const b = computeTripBudget(baseTrip);
-    const d1 = b.byDay.find(d => d.dayNumber === 1)!;
-    expect(d1.entryTotalPerPerson).toBe(250);
-    expect(d1.entryTotal).toBe(500);
-    expect(d1.transportTotal).toBe(136);
-    expect(d1.dayTotal).toBe(636);
-    expect(d1.foodEstimate).toBe(1200);
-    expect(d1.items).toHaveLength(2);
+  it('produces realistic ₹11,000+ budget for a 3-day / 2-night couple trip to Vrindavan with free temples', () => {
+    const vrindavanCouple = {
+      id: 'trip_vrindavan',
+      destination: 'Vrindavan',
+      days: 3,
+      travelers: 'COUPLE',
+      collaborators: [],
+      transportation: ['CAR'],
+      budget: 'MEDIUM',
+      tripDays: [
+        { id: 'd1', dayNumber: 1, stops: [makeStop('a', 'Banke Bihari', 0, 0), makeStop('b', 'Prem Mandir', 0, 2.2)] },
+        { id: 'd2', dayNumber: 2, stops: [makeStop('c', 'Govind Dev Ji', 0, 0), makeStop('d', 'Yamuna Ghat', 0, 0.2)] },
+        { id: 'd3', dayNumber: 3, stops: [makeStop('e', 'Nidhivan', 0, 0), makeStop('f', 'Kesi Ghat', 0, 0.3)] },
+      ],
+    } as unknown as TripPlan;
 
-    const d2 = b.byDay.find(d => d.dayNumber === 2)!;
-    expect(d2.dayTotal).toBe(0);
-    expect(d2.foodEstimate).toBe(0);
+    const b = computeTripBudget(vrindavanCouple);
+    expect(b.entryTotal).toBe(0);
+    expect(b.transportTotal).toBe(3 * 400); // 1200 local conveyance across 3 active days
+    expect(b.foodTotal).toBe(3 * 2 * 800); // 4800
+    expect(b.stayTotal).toBe(2 * 1 * 2500); // 5000 (2 nights)
+    expect(b.grandTotal).toBe(11000);
+    expect(b.perPersonTotal).toBe(5500);
   });
 
-  it('counts paid and free stops', () => {
-    const b = computeTripBudget(baseTrip);
-    expect(b.paidStops).toBe(2);
-    expect(b.freeStops).toBe(0);
+  it('scales cleanly with LOW, HIGH, and CUSTOM budget tiers', () => {
+    const low = computeTripBudget({ ...baseTrip, budget: 'LOW' } as unknown as TripPlan);
+    const high = computeTripBudget({ ...baseTrip, budget: 'HIGH' } as unknown as TripPlan);
+    const customLow = computeTripBudget({
+      ...baseTrip,
+      budget: 'CUSTOM',
+      customBudgetAmount: 4000,
+    } as unknown as TripPlan);
+
+    expect(low.tier).toBe('LOW');
+    expect(high.tier).toBe('HIGH');
+    expect(customLow.tier).toBe('LOW');
+    expect(low.grandTotal).toBeLessThan(high.grandTotal);
   });
 });
 
-describe('computeTripBudget pricing edge cases', () => {
-  it('free / zero-fee stops count as free and add no entry', () => {
+describe('computeTripBudget edge cases', () => {
+  it('one-day trip has zero stay cost and includes food + transport + entry', () => {
     const trip = {
       ...baseTrip,
+      days: 1,
       tripDays: [
         { id: 'day1', dayNumber: 1, stops: [makeStop('s1', 'Public Garden', 0, 3)] },
       ],
     } as unknown as TripPlan;
     const b = computeTripBudget(trip);
-    expect(b.freeStops).toBe(1);
-    expect(b.paidStops).toBe(0);
+    expect(b.nights).toBe(0);
+    expect(b.stayTotal).toBe(0);
     expect(b.entryTotal).toBe(0);
-    expect(b.transportTotal).toBe(3 * TRANSPORT_COST_PER_KM);
-    expect(b.grandTotal).toBe(b.transportTotal);
+    expect(b.transportTotal).toBe(400);
+    expect(b.foodTotal).toBe(1600);
+    expect(b.grandTotal).toBe(2000);
   });
 
-  it('unknown fees are omitted but transport still counts', () => {
-    const trip = {
-      ...baseTrip,
-      tripDays: [
-        {
-          id: 'day1',
-          dayNumber: 1,
-          stops: [{ ...makeStop('s1', 'No Price Listed', 0, 7), entryFee: null as unknown as number, place: undefined }],
-        },
-      ],
-    } as unknown as TripPlan;
+  it('walking-only multi-night outstation trip drops local transport while keeping food & stay', () => {
+    const trip = { ...baseTrip, transportation: ['WALKING'] } as unknown as TripPlan;
     const b = computeTripBudget(trip);
-    expect(b.entryTotal).toBe(0);
-    expect(b.transportTotal).toBe(7 * TRANSPORT_COST_PER_KM);
-    expect(b.grandTotal).toBe(b.transportTotal);
+    expect(b.includesTravel).toBe(false);
+    expect(b.transportTotal).toBe(0);
+    expect(b.foodTotal).toBe(1600);
+    expect(b.stayTotal).toBe(2500);
+    expect(b.grandTotal).toBe(500 + 1600 + 2500);
   });
 
-  it('local traveller (walking/bike only) drops transport from totals', () => {
-    const trip = { ...baseTrip, transportation: ['WALKING', 'BIKE'] } as unknown as TripPlan;
-    const b = computeTripBudget(trip);
+  it('home-city day trip omits transport and stay, keeping entry + food', () => {
+    const trip = { ...baseTrip, days: 1 } as unknown as TripPlan;
+    const b = computeTripBudget(trip, { travelerCity: 'Jaipur' });
     expect(b.isLocal).toBe(true);
     expect(b.transportTotal).toBe(0);
-    expect(b.scopeLabel).toBe('Entry fees');
-    expect(b.grandTotal).toBe(b.entryTotal);
-    expect(b.lineItems.every(i => i.transportKm === 0 && i.transportCost === 0)).toBe(true);
+    expect(b.stayTotal).toBe(0);
+    expect(b.grandTotal).toBe(500 + 1600);
   });
 });
 

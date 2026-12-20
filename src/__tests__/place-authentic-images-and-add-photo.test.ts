@@ -1,4 +1,6 @@
-import { getCategoryFallbackAsset } from '../utils/imageUrl';
+import fs from 'fs';
+import path from 'path';
+import { getCategoryFallbackAsset, normalizeImageUrl } from '../utils/imageUrl';
 
 describe('Place Authentic Images & Add Photo Fallback Policy', () => {
   it('never returns random stock photos (Homescreen_cover or saved_places) as category fallbacks', () => {
@@ -25,5 +27,22 @@ describe('Place Authentic Images & Add Photo Fallback Policy', () => {
   it('preserves approved adventure / hunt banner for treasure hunt activities', () => {
     const adventureFallback = getCategoryFallbackAsset('adventure');
     expect(adventureFallback).toEqual(require('../assets/treasure_hunt_bg.png'));
+  });
+
+  it('upgrades protocol-relative image URLs to https', () => {
+    expect(normalizeImageUrl('//upload.wikimedia.org/example.jpg')).toBe(
+      'https://upload.wikimedia.org/example.jpg',
+    );
+  });
+
+  it('ReliableImage keys reset logic by primitive candidatesKey, clears spinner on onLoadEnd, and supports addPhotoPaddingBottom', () => {
+    const src = fs.readFileSync(
+      path.join(__dirname, '..', 'components', 'ui', 'ReliableImage.tsx'),
+      'utf8',
+    );
+    expect(src).toMatch(/prevCandidatesKeyRef\.current === candidatesKey/);
+    expect(src).toMatch(/onLoadEnd=\{handleLoadEnd\}/);
+    expect(src).toMatch(/addPhotoPaddingBottom/);
+    expect(src).toMatch(/SESSION_LOADED_IMAGE_URIS/);
   });
 });

@@ -19,7 +19,7 @@ interface OfferCardProps {
   isSaved?: boolean;
 }
 
-export const OfferCard = ({ offer, onPress, onSave, isSaved }: OfferCardProps) => {
+export const OfferCard = ({ offer, onPress }: OfferCardProps) => {
   const discountLabel = offer.discountType === 'flat' 
     ? `₹${offer.discountValue} OFF` 
     : offer.discountType === 'percentage' 
@@ -44,13 +44,6 @@ export const OfferCard = ({ offer, onPress, onSave, isSaved }: OfferCardProps) =
           <Icon name="pricetag" size={12} color={COLORS.text} />
           <Text style={styles.badgeText}>{offer.category || 'Offer'}</Text>
         </View>
-        <TouchableOpacity 
-          style={styles.favoriteBtn} 
-          onPress={() => onSave?.(offer.id)}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <Icon name={isSaved ? "heart" : "heart-outline"} size={20} color={isSaved ? '#FF3B30' : COLORS.text} />
-        </TouchableOpacity>
       </View>
 
       <View style={styles.content}>
@@ -145,22 +138,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.text,
     marginLeft: 4,
-  },
-  favoriteBtn: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    backgroundColor: COLORS.white,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
   },
   content: {
     padding: 12,

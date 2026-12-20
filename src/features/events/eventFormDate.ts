@@ -229,10 +229,53 @@ export function formatTime12(hhmm: string): string {
   return `${hour12}:${`${minute}`.padStart(2, '0')} ${period}`;
 }
 
-/** True only when the end sits after the start (server rejects equal-or-before). */
+/** True only when the end clock time sits strictly after the start clock time. */
 export function isTimeAfter(start: string, end: string): boolean {
   if (!isValidHhmm(start) || !isValidHhmm(end)) return false;
   return end > start;
+}
+
+/** True when `endDate` parses to a later calendar day than `startDate`. */
+export function isMultiDayEvent(startDate: string, endDate: string): boolean {
+  const s = parseIsoDate(startDate);
+  const e = parseIsoDate(endDate);
+  if (!s || !e) return false;
+  return e.getTime() > s.getTime();
+}
+
+/**
+ * Date-aware end-time validation:
+ * - On the same calendar day (or when endDate defaults to startDate), end time must be strictly after start time.
+ * - Across multiple days (e.g. 31 Dec 10:00 PM → 1 Jan 01:00 AM), any valid end time is after start.
+ */
+export function isScheduleEndAfterStart(
+  startDate: string,
+  endDate: string,
+  startTime: string,
+  endTime: string,
+): boolean {
+  if (!isValidHhmm(startTime) || !isValidHhmm(endTime)) return false;
+  if (isMultiDayEvent(startDate, endDate)) return true;
+  return isTimeAfter(startTime, endTime);
+}
+
+/** Smart initial wheel time when opening the End time picker for the first time. */
+export function suggestDefaultEndTime(
+  startDate: string,
+  endDate: string,
+  startTime: string,
+): string {
+  if (!isValidHhmm(startTime)) return '18:00';
+  const [hStr, mStr] = startTime.split(':');
+  const startMins = Number(hStr) * 60 + Number(mStr);
+  if (isMultiDayEvent(startDate, endDate)) {
+    return startMins >= 19 * 60 ? '01:00' : '18:00';
+  }
+  const target = Math.min(23 * 60 + 55, startMins + 90);
+  const snapped = Math.min(23 * 60 + 55, Math.ceil(target / 5) * 5);
+  const hh = String(Math.floor(snapped / 60)).padStart(2, '0');
+  const mm = String(snapped % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 export const HOURS_12 = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -323,7 +366,10 @@ export function validateEventDraft(draft: EventDraft): EventFormError[] {
     push('endTime', 'Choose an end time.');
   } else if (!isValidHhmm(draft.endTime)) {
     push('endTime', 'Enter a valid end time.');
-  } else if (isValidHhmm(draft.startTime) && !isTimeAfter(draft.startTime, draft.endTime)) {
+  } else if (
+    isValidHhmm(draft.startTime)
+    && !isScheduleEndAfterStart(draft.startDate, draft.endDate, draft.startTime, draft.endTime)
+  ) {
     push('endTime', 'End time must be after the start time.');
   }
 

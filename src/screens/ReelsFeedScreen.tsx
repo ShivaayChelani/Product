@@ -283,7 +283,7 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
       context: 'reel_vendor_card',
       initialMapTab: 'vendors',
     });
-  }, []);
+  }, [navigation]);
 
   const handleReelViewed = useCallback((reelId: string) => {
     const baseId = getBaseReelId(reelId);

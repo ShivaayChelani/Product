@@ -209,7 +209,11 @@ const CATEGORY_DURATION: Record<string, number> = {
 const AVG_SPEED_KM_H = 25;
 
 function estimateTravelMinutes(distKm: number): number {
-  return Math.round((distKm / AVG_SPEED_KM_H) * 60) + 10; // +10 min buffer
+  if (!Number.isFinite(distKm) || distKm <= 0) return 0;
+  if (distKm < 0.8) {
+    return Math.max(2, Math.round(((distKm * 1.25) / 4.5) * 60));
+  }
+  return Math.round((distKm / AVG_SPEED_KM_H) * 60) + 10; // +10 min buffer for longer drives
 }
 
 function categoryOf(p: TouristSpot): string {

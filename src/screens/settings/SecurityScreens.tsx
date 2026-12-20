@@ -51,7 +51,7 @@ export function SecuritySettingsScreen() {
       }
       patch.mutate({ security: { [key]: value } as UserAppSettings['security'] });
     },
-    [data, patch],
+    [patch],
   );
 
   if (!data) return null;

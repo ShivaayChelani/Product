@@ -8,7 +8,6 @@ import {
   formatBudgetApprox,
   formatInr,
   getStopEntryFee,
-  TRANSPORT_COST_PER_KM,
 } from '../../utils/tripBudget';
 import {
   normalizeTripDays,
@@ -60,20 +59,38 @@ export default function TripBudgetPanel({ trip }: Props) {
         <Text style={styles.totalLabel}>Estimated trip cost</Text>
         <Text style={styles.totalValue}>{formatBudgetApprox(budget.grandTotal)}</Text>
         <Text style={styles.totalSub}>
-          {budget.scopeLabel} · {budget.travellerCount} traveller{budget.travellerCount !== 1 ? 's' : ''}
-          {budget.includesTravel ? ` · ${budget.totalDistanceKm.toFixed(1)} km` : ''}
+          {formatInr(budget.perPersonTotal)}/pp · {budget.travellerCount} traveller{budget.travellerCount !== 1 ? 's' : ''}
+          {budget.includesTravel && budget.totalDistanceKm > 0 ? ` · ${budget.totalDistanceKm.toFixed(1)} km` : ''}
         </Text>
       </View>
 
-      <View style={styles.breakdownRow}>
+      <View style={styles.breakdownGrid}>
         <BreakdownChip icon="ticket-outline" label="Entry fees" value={formatInr(budget.entryTotal)} color="#111111" bg="#F7F6F1" />
-        {budget.includesTravel ? (
-          <BreakdownChip icon="car-outline" label="Transport" value={formatInr(budget.transportTotal)} color="#111111" bg="rgba(183,121,31,0.12)" />
+        <BreakdownChip icon="car-outline" label="Local transport" value={budget.includesTravel ? formatInr(budget.transportTotal) : 'Walk'} color="#111111" bg="rgba(183,121,31,0.12)" />
+        <BreakdownChip icon="restaurant-outline" label="Food est." value={formatInr(budget.foodTotal)} color="#111111" bg="#F7F6F1" />
+        {budget.includesStay ? (
+          <BreakdownChip icon="bed-outline" label={`Stay (${budget.nights}N)`} value={formatInr(budget.stayTotal)} color="#111111" bg="rgba(183,121,31,0.12)" />
         ) : null}
-        <BreakdownChip icon="restaurant-outline" label="Food est.*" value={formatInr(budget.foodTotal)} color="#111111" bg="#F7F6F1" />
       </View>
 
-      <Text style={styles.sectionTitle}>Cost by day</Text>
+      {budget.includesStay ? (
+        <View style={styles.stayCard}>
+          <View style={styles.dayHead}>
+            <Text style={styles.dayTitle}>Accommodation ({budget.nights} Night{budget.nights !== 1 ? 's' : ''})</Text>
+            <Text style={styles.dayTotal}>{formatInr(budget.stayTotal)}</Text>
+          </View>
+          <View style={styles.dayFoot}>
+            <Text style={styles.dayFootText}>
+              {budget.rooms} room{budget.rooms !== 1 ? 's' : ''} · {budget.tier.toLowerCase()} stay tier
+            </Text>
+            <Text style={styles.dayFootVal}>
+              {formatInr(Math.round(budget.stayTotal / Math.max(budget.nights, 1)))}/night
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      <Text style={styles.sectionTitle}>Daily on-ground spend</Text>
       {budget.byDay.filter(d => d.items.length > 0).map((day, dayIdx) => (
         <View key={`${day.dayId}-${dayIdx}`} style={styles.dayCard}>
           <View style={styles.dayHead}>
@@ -86,7 +103,7 @@ export default function TripBudgetPanel({ trip }: Props) {
                 <Text style={styles.lineName} numberOfLines={1}>{item.name}</Text>
                 {item.transportKm > 0 ? (
                   <Text style={styles.lineMeta}>
-                    + {item.transportKm.toFixed(1)} km travel · {formatInr(item.transportCost)}
+                    + {item.transportKm.toFixed(1)} km leg · {formatInr(item.transportCost)}
                   </Text>
                 ) : null}
               </View>
@@ -98,17 +115,21 @@ export default function TripBudgetPanel({ trip }: Props) {
               </Text>
             </View>
           ))}
+          {day.transportTotal > 0 ? (
+            <View style={styles.dayFoot}>
+              <Text style={styles.dayFootText}>Local rides & cab/auto allowance</Text>
+              <Text style={styles.dayFootVal}>{formatInr(day.transportTotal)}</Text>
+            </View>
+          ) : null}
           <View style={styles.dayFoot}>
-            <Text style={styles.dayFootText}>Food allowance (est., not in total)</Text>
+            <Text style={styles.dayFootText}>Meals & snacks ({budget.travellerCount} traveller{budget.travellerCount !== 1 ? 's' : ''})</Text>
             <Text style={styles.dayFootVal}>{formatInr(day.foodEstimate)}</Text>
           </View>
         </View>
       ))}
 
       <Text style={styles.note}>
-        {budget.includesTravel
-          ? `Entry fees are multiplied by traveller count. Transport is estimated once for the route at ₹${TRANSPORT_COST_PER_KM}/km. Food (₹600/person/day) is a rough allowance shown separately and is NOT included in the total. Totals are approximate.`
-          : 'Local trip: this includes ticket prices plus a separate, non-authoritative food allowance. Travel cost is not added. Totals are approximate.'}
+        {`Includes ${budget.scopeLabel.toLowerCase()} calibrated to your ${budget.tier.toLowerCase()} budget tier. Intercity flights/trains and personal shopping are not included.`}
       </Text>
     </View>
   );
@@ -154,10 +175,17 @@ const styles = StyleSheet.create({
   totalValue: { fontSize: 28, fontFamily: 'Inter-Black', color: '#FFFFFF', marginTop: 4 },
   totalSub: { fontSize: 11, fontFamily: 'Inter-Medium', color: 'rgba(247,246,241,0.65)', marginTop: 6 },
 
-  breakdownRow: { flexDirection: 'row', gap: 8 },
-  chip: { flex: 1, borderRadius: 12, padding: 10, alignItems: 'center', gap: 4 },
+  breakdownGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { width: '48%', flexGrow: 1, borderRadius: 12, padding: 10, alignItems: 'center', gap: 4 },
   chipLabel: { fontSize: 9, fontFamily: 'Inter-Bold', textTransform: 'uppercase', letterSpacing: 0.3 },
   chipValue: { fontSize: 12, fontFamily: 'Inter-Bold' },
+  stayCard: {
+    backgroundColor: C.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    overflow: 'hidden',
+  },
 
   sectionTitle: { fontSize: 14, fontFamily: 'Inter-Bold', color: C.text, marginTop: 4 },
   dayCard: {

@@ -14,6 +14,7 @@ import MainTabs from './MainTabs';
 import VendorTabs from './VendorTabs';
 import CreatorTabs from './CreatorTabs';
 import { getPlaces } from '../services/placesService';
+import { vendorsApi } from '../services/api/vendors';
 import { isOnboardingCompleted, setOnboardingCompleted, resetOnboardingCompleted } from '../services/localStorageService';
 import { DEV_FLAGS } from '../config/devFlags';
 import { closeReelScreen } from '../features/travelSocial/utils/closeReelScreen';
@@ -468,7 +469,10 @@ function RewardsWrapper({ navigation }: any) {
     <Screen
       user={user}
       onBack={() => navigation.goBack()}
-      onSelectOffer={(offerId: string) => navigation.navigate('VendorOfferDetail', { offerId })}
+      onSelectOffer={(offerId: string) => {
+        vendorsApi.recordOfferClick(offerId).catch(() => {});
+        navigation.navigate('VendorOfferDetail', { offerId });
+      }}
     />
   );
 }
@@ -554,7 +558,7 @@ function CreateReelWrapper({ navigation, route }: any) {
       Alert.alert('Upload failed', err?.message || 'Could not submit collaboration Moment.');
       throw err;
     }
-  }, [collaborationId, handleCreateReel, navigation, editReel?.id, route.params?.revisionNote]);
+  }, [collaborationId, handleCreateReel, navigation, editReel, route.params?.revisionNote]);
 
   return (
     <Screen
@@ -770,7 +774,7 @@ function CreatorAnalyticsWrapper({ navigation }: any) {
   );
 }
 
-function CollaborationsDashboardWrapper({ navigation, route }: any) {
+function CollaborationsDashboardWrapper() {
   const Screen = useLazyScreen(() => require('../screens/CollaborationsDashboardScreen'));
   return <Screen />;
 }
@@ -780,23 +784,23 @@ function CreatorStudioSettingsWrapper({ navigation }: any) {
   return <Screen onBack={() => navigation.goBack()} />;
 }
 
-function CollaborationRequestWrapper({ navigation }: any) {
+function CollaborationRequestWrapper() {
   const Screen = useLazyScreen(() => require('../screens/CollaborationRequestScreen'));
   return <Screen />;
 }
 
-function CollaborationDetailWrapper({ navigation }: any) {
+function CollaborationDetailWrapper() {
   const Screen = useLazyScreen(() => require('../screens/CollaborationDetailScreen'));
   return <Screen />;
 }
 
-function CollaborationReviewWrapper({ navigation }: any) {
+function CollaborationReviewWrapper() {
   const Screen = useLazyScreen(() => require('../screens/CollaborationReviewScreen'));
   return <Screen />;
 }
 
 
-function PalPointsScreenWrapper({ navigation }: any) {
+function PalPointsScreenWrapper() {
   const Screen = useLazyScreen(() => require('../screens/PalPointsScreen'));
   return <Screen />;
 }
@@ -1025,7 +1029,10 @@ function SearchWrapper({ navigation, route }: any) {
         })
       }
       onSelectVendor={(vendorId: string) => navigation.navigate('VendorProfile', { vendorId })}
-      onSelectOffer={(offerId: string) => navigation.navigate('VendorOfferDetail', { offerId })}
+      onSelectOffer={(offerId: string) => {
+        vendorsApi.recordOfferClick(offerId).catch(() => {});
+        navigation.navigate('VendorOfferDetail', { offerId });
+      }}
     />
   );
 }

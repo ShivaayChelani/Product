@@ -21,6 +21,7 @@ import { checkInPlace } from '../services/placesService';
 import { syncService } from '../services/syncService';
 import { creatorUploadManager } from '../services/creator/creatorUploadManager';
 import { applyWalletPalPoints } from '../utils/syncPalPoints';
+import { invalidateVendorSurfaces } from '../utils/invalidateVendorSurfaces';
 
 interface DataContextType {
   vendors: VendorBusiness[];
@@ -653,6 +654,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const withoutDup = prev.filter(o => o.id !== input.id);
       return [input, ...withoutDup];
     });
+    invalidateVendorSurfaces();
   }, []);
 
   const toggleVendorOffer = useCallback(async (offerId: string) => {
@@ -670,6 +672,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setVendorOffers(prev =>
       prev.map(o => (o.id === offerId ? { ...o, isActive: !o.isActive } : o)),
     );
+    invalidateVendorSurfaces();
   }, [vendorOffers]);
 
   const deleteVendorOffer = useCallback(async (offerId: string) => {
@@ -677,6 +680,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       await vendorsApi.deleteOffer(offerId);
     }
     setVendorOffers(prev => prev.filter(o => o.id !== offerId));
+    invalidateVendorSurfaces();
   }, []);
 
   const duplicateVendorOffer = useCallback(async (offerId: string): Promise<VendorOffer | null> => {
@@ -685,6 +689,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (!created?.id) return null;
       const mapped = mapServerOffer(created, created.vendorId);
       setVendorOffers(prev => [mapped, ...prev.filter(o => o.id !== mapped.id)]);
+      invalidateVendorSurfaces();
       return mapped;
     }
     const existing = vendorOffers.find(o => o.id === offerId);
@@ -698,6 +703,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createdAt: new Date().toISOString(),
     };
     setVendorOffers(prev => [cloned, ...prev]);
+    invalidateVendorSurfaces();
     return cloned;
   }, [vendorOffers]);
 
@@ -710,6 +716,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return next;
       });
       setVendors(prev => prev.map(v => (v.id === currentVendor?.id ? { ...v, ...input } : v)));
+      invalidateVendorSurfaces();
       return currentVendor ? { ...currentVendor, ...input } : null;
     }
     const payload: Parameters<typeof vendorsApi.updateMe>[0] = {};
@@ -775,6 +782,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return exists ? prev.map(v => (v.id === mapped.id ? mapped : v)) : [...prev, mapped];
     });
     await saveCurrentVendor(mapped);
+    invalidateVendorSurfaces();
     return mapped;
   }, [currentVendor]);
 
@@ -819,7 +827,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     });
 
     pendingHiddenGemRef.current.delete(id);
-  }, [setUser]);
+  }, []);
 
   const rejectHiddenGem = useCallback((id: string, reason?: string) => {
     setHiddenGemSubmissions(prev => prev.map(sub =>
@@ -827,7 +835,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     ));
   }, []);
 
-  const handleCompleteActivity = useCallback((id: string, pts: number) => {
+  const handleCompleteActivity = useCallback((id: string, _pts: number) => {
     if (userRef.current.uid === 'guest-user') {
       Alert.alert('Sign In Required', 'Create an account or sign in to earn Pal Points.');
       return;
@@ -843,7 +851,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     Alert.alert('Activity marked complete', 'PalPoints are credited by the server after verification.');
   }, [setUser]);
 
-  const handleCompleteStop = useCallback(async (spotId: string, pts: number) => {
+  const handleCompleteStop = useCallback(async (spotId: string, _pts: number) => {
     if (userRef.current.uid === 'guest-user') {
       Alert.alert('Sign In Required', 'Create an account or sign in to earn Pal Points.');
       return;

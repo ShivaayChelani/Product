@@ -9,7 +9,6 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 type CacheEntry = { data: MapFeedResponse; ts: number; hits: number };
 
 const memoryCache = new Map<string, CacheEntry>();
-const prefetchInFlight = new Set<string>();
 const vendorMemoryCache = new Map<string, { data: unknown[]; ts: number }>();
 
 export type ViewportBounds = {
@@ -104,6 +103,8 @@ export function setMemoryCachedMapFeed(key: string, data: MapFeedResponse): void
   evictIfNeeded();
 }
 
+let vendorCacheVersion = 0;
+
 export function getMemoryCachedVendors(key: string): unknown[] | null {
   const entry = vendorMemoryCache.get(key);
   if (!entry) return null;
@@ -120,6 +121,16 @@ export function setMemoryCachedVendors(key: string, data: unknown[]): void {
     const oldest = [...vendorMemoryCache.entries()].sort((a, b) => a[1].ts - b[1].ts)[0];
     if (oldest) vendorMemoryCache.delete(oldest[0]);
   }
+}
+
+export function invalidateVendorMapCache(): number {
+  vendorMemoryCache.clear();
+  vendorCacheVersion += 1;
+  return vendorCacheVersion;
+}
+
+export function getVendorMapVersion(): number {
+  return vendorCacheVersion;
 }
 
 export function offsetViewport(bounds: ViewportBounds, direction: 'n' | 's' | 'e' | 'w'): ViewportBounds {

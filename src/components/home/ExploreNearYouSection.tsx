@@ -11,10 +11,10 @@ type Props = {
   places: NearbyPlaceItem[];
   cardWidth: number;
   loading: boolean;
-  wishlistIds: string[];
+  wishlistIds?: string[];
   onViewAll?: () => void;
   onSelectPlace: (id: string) => void;
-  onToggleWishlist: (id: string) => void;
+  onToggleWishlist?: (id: string) => void;
   renderSkeleton?: () => React.ReactElement;
   renderEmpty?: () => React.ReactElement;
 };
@@ -23,10 +23,8 @@ function ExploreNearYouSectionComponent({
   places,
   cardWidth,
   loading,
-  wishlistIds,
   onViewAll,
   onSelectPlace,
-  onToggleWishlist,
   renderSkeleton,
   renderEmpty,
 }: Props) {
@@ -38,12 +36,10 @@ function ExploreNearYouSectionComponent({
         item={item}
         width={cardWidth}
         index={index}
-        isWishlisted={wishlistIds.includes(item.id)}
         onPress={() => onSelectPlace(item.id)}
-        onToggleWishlist={() => onToggleWishlist(item.id)}
       />
     ),
-    [cardWidth, wishlistIds, onSelectPlace, onToggleWishlist],
+    [cardWidth, onSelectPlace],
   );
 
   const keyExtractor = useCallback((item: NearbyPlaceItem) => item.id, []);
