@@ -296,17 +296,23 @@ export default function ReelsFeedScreen({ onCreateReel: _onCreateReel }: ReelsFe
   }, []);
 
   const handleReport = useCallback(async (reelId: string) => {
-    const baseId = getBaseReelId(reelId);
-    if (DEV_FLAGS.USE_SERVER_API) {
-      try {
-        const { socialApi } = require('../services/api/social') as typeof import('../services/api/social');
-        await socialApi.reportReel(baseId, 'Inappropriate content');
-        Alert.alert('Reported', 'Thank you. Our team will review this Moment.');
-        return;
-      } catch { /* fall through */ }
+    if (isGuest || user?.uid === 'guest-user' || !user) {
+      promptGuestAuth('report Moments');
+      return;
     }
-    Alert.alert('Reported', 'Thank you for helping keep PalSafar safe.');
-  }, []);
+    const baseId = getBaseReelId(reelId);
+    if (!DEV_FLAGS.USE_SERVER_API) {
+      Alert.alert('Unavailable', 'Reporting requires a live server connection.');
+      return;
+    }
+    try {
+      const { socialApi } = require('../services/api/social') as typeof import('../services/api/social');
+      await socialApi.reportReel(baseId, 'Inappropriate content');
+      Alert.alert('Reported', 'Thank you. Our team will review this Moment.');
+    } catch (err: any) {
+      Alert.alert('Could not report', err?.message || 'Please try again later.');
+    }
+  }, [isGuest, user, promptGuestAuth]);
 
   const handleFollow = useCallback(async (creatorProfileId: string, currentlyFollowing: boolean) => {
     if (isGuest || user?.uid === 'guest-user' || !user) {

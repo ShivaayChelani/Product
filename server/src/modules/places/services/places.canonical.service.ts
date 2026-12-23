@@ -1,5 +1,6 @@
 import { PlaceAliasType, PlaceDataQuality, PlaceStatus } from '@prisma/client';
 import { prisma } from '../../../config/database';
+import { cache } from '../../../config/cache';
 import { ApiError } from '../../../shared/utils/ApiError';
 import { normalizeForMatch, nameSimilarityScore } from '../../../shared/utils/canonicalText';
 import { isCoordinateInIndia } from '../../../shared/utils/indiaGeo';
@@ -321,6 +322,8 @@ export const placesCanonicalService = {
     if (input.aliases?.length) {
       await this.addAliases(place.id, input.aliases);
     }
+
+    await cache.delPattern('places:');
 
     return place;
   },

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import crypto from 'crypto';
 import { prisma } from '../../config/database';
 import { ApiError } from '../../shared/utils/ApiError';
 import {
@@ -65,7 +66,7 @@ export const userAppService = {
       orderBy: { createdAt: 'desc' },
       include: {
         blocked: {
-          select: { id: true, name: true, email: true, avatar: true, verificationStatus: true },
+          select: { id: true, name: true, avatar: true, verificationStatus: true },
         },
       },
     });
@@ -177,8 +178,9 @@ export const userAppService = {
   async revokeOtherSessions(userId: string, currentRefreshToken?: string | null) {
     let keepId: string | null = null;
     if (currentRefreshToken) {
+      const tokenHash = crypto.createHash('sha256').update(currentRefreshToken).digest('hex');
       const current = await prisma.refreshToken.findUnique({
-        where: { token: currentRefreshToken },
+        where: { token: tokenHash },
         select: { id: true, userId: true, revokedAt: true },
       });
       if (current && current.userId === userId && !current.revokedAt) keepId = current.id;

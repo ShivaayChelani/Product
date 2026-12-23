@@ -29,6 +29,8 @@ function dedupeKeyFor(type: SyncActionType, payload: any): string {
 class SyncService {
   private queue: SyncAction[] = [];
   private isSyncing = false;
+  private pendingResync = false;
+  private activeSyncPromise: Promise<void> | null = null;
   private listeners = new Set<() => void>();
 
   subscribe(listener: () => void) {
@@ -119,45 +121,78 @@ class SyncService {
     this.sync();
   }
 
-  async sync() {
-    if (this.isSyncing || this.queue.length === 0) return;
+  async sync(): Promise<void> {
+    if (this.isSyncing && this.activeSyncPromise) {
+      this.pendingResync = true;
+      return this.activeSyncPromise;
+    }
+    if (this.queue.length === 0) return;
     this.isSyncing = true;
 
-    const remainingQueue: SyncAction[] = [];
-    const seen = new Set<string>();
-
-    for (const action of this.queue) {
-      if (seen.has(action.dedupeKey)) continue;
-      seen.add(action.dedupeKey);
-
+    const run = (async () => {
       try {
-        if (action.type === 'CHECK_IN') {
-          await placesApi.checkIn(action.payload.placeId || action.payload.spotId);
-        } else if (action.type === 'SAVE_PLACE') {
-          await placesApi.save(action.payload.placeId || action.payload.spotId);
-        } else if (action.type === 'UNSAVE_PLACE') {
-          await placesApi.unsave(action.payload.placeId || action.payload.spotId);
-        } else if (action.type === 'VERIFY_REDEMPTION') {
-          // Legacy offline action — vendor-code redemption is instant; drop queued verify actions.
-          continue;
-        }
-      } catch (err: any) {
-        const msg = String(err?.message || '');
-        const status = err?.status;
-        // Permanent client/server rejection (already used, invalid) — drop, do not retry.
-        if (status === 400 || status === 404 || status === 409 || status === 422) {
-          continue;
-        }
-        if (msg.includes('Network request failed') || msg.includes('timeout') || status === 0) {
-          remainingQueue.push(action);
-        }
-      }
-    }
+        do {
+          this.pendingResync = false;
+          const snapshot = [...this.queue];
+          const snapshotIds = new Set(snapshot.map((a) => `${a.dedupeKey}@${a.timestamp}`));
+          const remainingQueue: SyncAction[] = [];
+          const seen = new Set<string>();
 
-    this.queue = remainingQueue;
-    await this.saveQueue();
-    this.isSyncing = false;
-    this.notify();
+          for (const action of snapshot) {
+            if (seen.has(action.dedupeKey)) continue;
+            seen.add(action.dedupeKey);
+
+            try {
+              if (action.type === 'CHECK_IN') {
+                await placesApi.checkIn(action.payload.placeId || action.payload.spotId);
+              } else if (action.type === 'SAVE_PLACE') {
+                await placesApi.save(action.payload.placeId || action.payload.spotId);
+              } else if (action.type === 'UNSAVE_PLACE') {
+                await placesApi.unsave(action.payload.placeId || action.payload.spotId);
+              } else if (action.type === 'VERIFY_REDEMPTION') {
+                // Legacy offline action — vendor-code redemption is instant; drop queued verify actions.
+                continue;
+              }
+            } catch (err: any) {
+              const status = err?.status;
+              // Drop only on permanent client rejection (bad request, forbidden, missing, duplicate/conflict).
+              if (status === 400 || status === 403 || status === 404 || status === 409 || status === 410 || status === 422) {
+                continue;
+              }
+              // Retain transient network, timeout, 401/408/429, or 5xx errors for up to 7 days
+              // so cold-start auth refreshes or offline windows do not silently discard user actions.
+              const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+              if (Date.now() - Number(action.timestamp || 0) < maxAgeMs) {
+                remainingQueue.push(action);
+              }
+            }
+          }
+
+          // Preserve any actions newly queued or updated while async network calls ran.
+          const addedDuringSync = this.queue.filter(
+            (a) => !snapshotIds.has(`${a.dedupeKey}@${a.timestamp}`),
+          );
+          const merged = [...remainingQueue];
+          const mergedKeys = new Set(merged.map((a) => a.dedupeKey));
+          for (const added of addedDuringSync) {
+            if (!mergedKeys.has(added.dedupeKey)) {
+              merged.push(added);
+              mergedKeys.add(added.dedupeKey);
+            }
+          }
+
+          this.queue = merged;
+          await this.saveQueue();
+          this.notify();
+        } while (this.pendingResync && this.queue.length > 0);
+      } finally {
+        this.isSyncing = false;
+        this.activeSyncPromise = null;
+      }
+    })();
+
+    this.activeSyncPromise = run;
+    return run;
   }
 
   private async saveQueue() {

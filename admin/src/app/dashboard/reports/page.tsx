@@ -8,7 +8,7 @@ import {
 import { generateReport } from "@/services/reports";
 import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
-import { downloadTextFile, jsonRowsToHtmlTable, printReport } from "@/lib/exportUtils";
+import { downloadTextFile, escapeHtml, jsonRowsToHtmlTable, printReport } from "@/lib/exportUtils";
 import EventReportQueue from "./EventReportQueue";
 
 const REPORT_TYPES = [
@@ -108,18 +108,18 @@ export default function ReportsPage() {
     if (data.metrics) {
       html += "<h2>Metrics</h2><table><tbody>";
       for (const [k, v] of Object.entries(data.metrics)) {
-        html += `<tr><th>${k}</th><td>${String(v)}</td></tr>`;
+        html += `<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`;
       }
       html += "</tbody></table>";
     }
     if (data.summary) {
-      html += `<h2>Summary</h2><p>${data.summary}</p>`;
+      html += `<h2>Summary</h2><p>${escapeHtml(data.summary)}</p>`;
     }
     if (data.rows?.length) {
       html += "<h2>Data</h2>" + jsonRowsToHtmlTable(data.rows);
     }
     if (!html) {
-      html = `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+      html = `<pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre>`;
     }
     printReport(`${selectedReport?.label || "Report"}`, html);
   };

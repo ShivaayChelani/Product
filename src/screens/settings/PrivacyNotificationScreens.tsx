@@ -1,5 +1,5 @@
-import React, { useCallback } from 'react';
-import { ScrollView, View, Text, StyleSheet, Alert } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ScrollView, View, Text, StyleSheet, Alert, TouchableOpacity } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -8,7 +8,7 @@ import { SettingsHeroHeader } from '../../features/settings/components/SettingsH
 import { SettingsSection, type SettingsRowModel } from '../../features/settings/components/SettingsSection';
 import { useUserAppSettings, usePatchUserAppSettings } from '../../features/settings/hooks/useUserAppSettings';
 import { useUserContext } from '../../context/UserContext';
-import { userAppApi } from '../../services/api/userApp';
+import { userAppApi, type BlockedUserRow } from '../../services/api/userApp';
 import { useBottomSafePadding } from '../../design/responsive';
 
 import type { UserAppSettings } from '../../services/api/userApp';
@@ -31,6 +31,42 @@ export function PrivacySettingsScreen() {
   const insets = useSafeAreaInsets();
   const pad = useBottomSafePadding(24);
   const { data, togglePrivacy, isAuthenticated } = useToggleSection();
+  const [blocks, setBlocks] = useState<BlockedUserRow[]>([]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    userAppApi
+      .listBlocks()
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) setBlocks(rows);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
+  const handleUnblock = (row: BlockedUserRow) => {
+    Alert.alert(
+      'Unblock user',
+      `Unblock ${row.blockedUser?.name || 'this user'}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Unblock',
+          onPress: () => {
+            userAppApi
+              .unblockUser(row.id)
+              .then(() => setBlocks((prev) => prev.filter((b) => b.id !== row.id)))
+              .catch((err: unknown) => {
+                Alert.alert('Could not unblock', err instanceof Error ? err.message : 'Try again.');
+              });
+          },
+        },
+      ],
+    );
+  };
 
   const deleteData = () => {
     Alert.alert(
@@ -101,7 +137,7 @@ export function PrivacySettingsScreen() {
       key: 'wipe',
       icon: 'trash-bin-outline',
       title: 'Delete Personal Data',
-      subtitle: 'Permanently delete your account and data',
+      subtitle: 'Clear reviews, check-ins, and blocks; login stays active',
       danger: true,
       onPress: deleteData,
     },
@@ -118,6 +154,25 @@ export function PrivacySettingsScreen() {
       />
       <View style={styles.body}>
         <SettingsSection title="Visibility" items={visibilityRows} />
+        <View style={{ paddingHorizontal: 20, marginBottom: 12 }}>
+          <Text style={{ fontSize: 13, fontWeight: '700', color: '#6B6B6B', marginBottom: 8 }}>
+            BLOCKED USERS ({blocks.length})
+          </Text>
+          {blocks.length === 0 ? (
+            <Text style={{ fontSize: 13, color: '#6B6B6B' }}>No blocked users.</Text>
+          ) : (
+            blocks.map((row) => (
+              <View key={row.id} style={styles.blockRow}>
+                <Text style={styles.blockName} numberOfLines={1}>
+                  {row.blockedUser?.name || 'PalSafar User'}
+                </Text>
+                <TouchableOpacity onPress={() => handleUnblock(row)} style={styles.unblockBtn}>
+                  <Text style={styles.unblockBtnText}>Unblock</Text>
+                </TouchableOpacity>
+              </View>
+            ))
+          )}
+        </View>
         <View style={{ marginTop: -8 }}>
           <SettingsSection items={actionRows} />
         </View>
@@ -194,4 +249,19 @@ const styles = StyleSheet.create({
     color: '#6B6B6B',
     lineHeight: 18,
   },
+  blockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: T.card,
+    borderRadius: T.radius,
+    borderWidth: 1,
+    borderColor: T.border,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  blockName: { flex: 1, fontSize: 14, color: T.primary, fontWeight: '600', marginRight: 12 },
+  unblockBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#111111' },
+  unblockBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
 });

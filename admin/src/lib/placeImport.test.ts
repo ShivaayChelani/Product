@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import Papa from "papaparse";
-import * as XLSX from "xlsx";
+import writeXlsxFile from "write-excel-file/node";
 import {
   buildCanonicalPlaceRow,
   buildPlacesCanonicalCsv,
@@ -401,7 +401,7 @@ describe("canonical contract", () => {
     expect(row[18]).toBe("Monday");
   });
 
-  it("parses a canonical Excel workbook (xlsx) through the same path", () => {
+  it("parses a canonical Excel workbook (xlsx) through the same path", async () => {
     const rows = [
       [
         "place_name", "canonical_name", "city", "district", "state", "country",
@@ -418,11 +418,11 @@ describe("canonical contract", () => {
       ],
     ];
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    XLSX.utils.book_append_sheet(wb, ws, "Places");
-    const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
-    const result = parseSpreadsheetBuffer(buf as ArrayBuffer);
+    const buf = await writeXlsxFile(
+      rows.map((r) => r.map((v) => ({ value: v }))),
+      { sheet: "Places" },
+    ).toArrayBuffer();
+    const result = await parseSpreadsheetBuffer(buf);
     expect(result.errors).toEqual([]);
     expect(result.places[0]).toMatchObject({
       name: "Dhuandhar Falls",
@@ -456,20 +456,22 @@ describe("canonical contract", () => {
     expect(result.errors.some((e) => /duplicate of an earlier row/i.test(e))).toBe(true);
   });
 
-  it("reads the Places sheet even when a notes sheet comes first", () => {
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Notes"], ["Ignore this cover page"]]), "Readme");
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.aoa_to_sheet([
-        ["", "", ""],
-        ["place_name", "city", "state", "latitude", "longitude"],
-        ["Bhedaghat", "Jabalpur", "Madhya Pradesh", "23.13", "79.80"],
-      ]),
-      "Places",
-    );
-    const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
-    const result = parseSpreadsheetBuffer(buf);
+  it("reads the Places sheet even when a notes sheet comes first", async () => {
+    const buf = await writeXlsxFile([
+      {
+        sheet: "Readme",
+        data: [[{ value: "Notes" }], [{ value: "Ignore this cover page" }]],
+      },
+      {
+        sheet: "Places",
+        data: [
+          [{ value: "" }, { value: "" }, { value: "" }],
+          [{ value: "place_name" }, { value: "city" }, { value: "state" }, { value: "latitude" }, { value: "longitude" }],
+          [{ value: "Bhedaghat" }, { value: "Jabalpur" }, { value: "Madhya Pradesh" }, { value: "23.13" }, { value: "79.80" }],
+        ],
+      },
+    ]).toArrayBuffer();
+    const result = await parseSpreadsheetBuffer(buf);
     expect(result.errors).toEqual([]);
     expect(result.places[0]?.name).toBe("Bhedaghat");
   });

@@ -12,6 +12,7 @@ import React, { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -212,6 +213,17 @@ export default function EventsScreen() {
     );
   }, [isError, deferredSearch, type, featuredOnly, refresh]);
 
+  const eventKeyExtractor = useCallback((item: { id: string }) => item.id, []);
+  const renderEventItem = useCallback(
+    ({ item }: { item: (typeof events)[number] }) => (
+      <EventCard
+        event={item}
+        onPress={event => openEvent(event.slug || event.id)}
+      />
+    ),
+    [openEvent],
+  );
+
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.header}>
@@ -247,18 +259,17 @@ export default function EventsScreen() {
 
       <FlatList
         data={events}
-        keyExtractor={item => item.id}
-        renderItem={({ item }) => (
-          <EventCard
-            event={item}
-            onPress={event => openEvent(event.slug || event.id)}
-          />
-        )}
+        keyExtractor={eventKeyExtractor}
+        renderItem={renderEventItem}
         ListHeaderComponent={renderHeader}
         ListEmptyComponent={isLoading ? null : renderEmpty}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching && !isLoading}

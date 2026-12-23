@@ -11,6 +11,7 @@ module.exports = tseslint.config(
       '**/.next/',
       'android/',
       'ios/',
+      'admin/',
       'server/',
       'scripts/',
       'dist/',

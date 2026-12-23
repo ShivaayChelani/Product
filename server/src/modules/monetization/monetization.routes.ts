@@ -12,6 +12,8 @@ import {
   createRazorpayOrderSchema,
   verifyRazorpayPaymentSchema,
   verifyIapSchema,
+  restoreIapSchema,
+  appleIapNotificationSchema,
   createCouponSchema,
   updateAdConfigSchema,
   claimRewardedAdSchema,
@@ -42,6 +44,8 @@ router.get('/invoices/:id/pdf', authenticate, monetizationController.downloadInv
 router.post('/razorpay/order', authenticate, validate(createRazorpayOrderSchema), monetizationController.createRazorpayOrder);
 router.post('/razorpay/verify', authenticate, validate(verifyRazorpayPaymentSchema), monetizationController.verifyRazorpayPayment);
 router.post('/iap/verify', authenticate, validate(verifyIapSchema), monetizationController.verifyIap);
+router.post('/iap/restore', authenticate, validate(restoreIapSchema), monetizationController.restoreIap);
+router.post('/subscriptions/:id/cancel', authenticate, monetizationController.cancelMySubscription);
 
 // Vendor ops
 router.get('/vendor/customers', authenticate, requireVendorRole, monetizationController.vendorCustomers);
@@ -58,6 +62,8 @@ router.post('/pal-points-partner/offers/manage', authenticate, requireVendorRole
 
 // Webhook (no JWT — signature verified)
 router.post('/razorpay/webhook', monetizationController.razorpayWebhook);
+router.post('/iap/apple/notifications', validate(appleIapNotificationSchema), monetizationController.appleIapNotification);
+router.post('/iap/google/notifications', monetizationController.googlePlayNotification);
 
 // ── Admin ────────────────────────────────────────────────────────
 router.get('/admin/plans', authenticate, requireAdmin, monetizationController.listPlansAdmin);

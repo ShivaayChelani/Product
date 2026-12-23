@@ -70,6 +70,19 @@ export const verifyIapSchema = z.object({
   period: planPeriodSchema,
 }).strict();
 
+export const restoreIapSchema = z.object({
+  platform: z.enum(['android', 'ios']),
+  purchases: z.array(z.object({
+    productId: z.string().min(1),
+    purchaseToken: z.string().min(1),
+    transactionId: z.string().optional(),
+  }).strict()).min(1).max(20),
+}).strict();
+
+export const appleIapNotificationSchema = z.object({
+  signedPayload: z.string().min(1),
+}).strict();
+
 export const createCouponSchema = z.object({
   code: z.string().min(3).max(40).transform((c) => c.toUpperCase()),
   type: z.enum(['PERCENTAGE', 'FLAT', 'BOGO']),

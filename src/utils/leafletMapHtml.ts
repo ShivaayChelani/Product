@@ -825,7 +825,7 @@ function preferPin(a, b) {
   return score(a) >= score(b) ? a : b;
 }
 
-/** Drop near-duplicate pins in O(N) via ~250m spatial grid buckets; also enforce India-only coords. */
+/** Drop near-duplicate pins in O(N) via ~250m spatial grid buckets; keep distinct landmarks in the same grid cell. */
 function collapseNearDuplicateMarkers(markers) {
   var grid = {};
   var keep = [];
@@ -839,18 +839,41 @@ function collapseNearDuplicateMarkers(markers) {
     var gx = Math.round(lat * 400);
     var gy = Math.round(lng * 400);
     var key = gx + ':' + gy;
-    var idx = grid[key];
-    if (idx != null) {
-      keep[idx] = preferPin(keep[idx], m);
-    } else {
-      grid[key] = keep.length;
+    var bucket = grid[key];
+    if (!bucket) {
+      grid[key] = [keep.length];
       keep.push(m);
+    } else {
+      var merged = false;
+      for (var j = 0; j < bucket.length; j++) {
+        var existingIdx = bucket[j];
+        var existing = keep[existingIdx];
+        if (existing && (existing.id === m.id || pinNamesSimilar(existing.name || existing.title, m.name || m.title))) {
+          keep[existingIdx] = preferPin(existing, m);
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) {
+        bucket.push(keep.length);
+        keep.push(m);
+      }
     }
   }
   return keep;
 }
 
+var fadeRemovalTimers = {};
+
+function cancelFadeRemoval(id) {
+  if (fadeRemovalTimers[id]) {
+    clearTimeout(fadeRemovalTimers[id]);
+    delete fadeRemovalTimers[id];
+  }
+}
+
 function fadeOutAndRemoveMarker(id) {
+  cancelFadeRemoval(id);
   var mk = markerLeafletMap[id];
   if (!mk) return;
   var el = mk.getElement && mk.getElement();
@@ -861,7 +884,9 @@ function fadeOutAndRemoveMarker(id) {
       if (data && data.type === 'cluster') pin.classList.add('is-splitting');
       pin.classList.add('is-removing');
     }
-    setTimeout(function() {
+    fadeRemovalTimers[id] = setTimeout(function() {
+      delete fadeRemovalTimers[id];
+      if (markerLeafletMap[id] !== mk) return;
       try { markerLayerGroup.removeLayer(mk); } catch (e) {}
       delete markerLeafletMap[id];
       delete markerDataMap[id];
@@ -881,7 +906,10 @@ function setMarkers(markers) {
   var next = collapseNearDuplicateMarkers(markers || []);
   var nextIds = {};
   next.forEach(function(m) {
-    if (m && m.id) nextIds[m.id] = m;
+    if (m && m.id) {
+      nextIds[m.id] = m;
+      cancelFadeRemoval(m.id);
+    }
   });
 
   // Fade out markers leaving viewport — keep map populated during load

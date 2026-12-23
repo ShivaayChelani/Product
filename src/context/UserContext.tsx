@@ -5,8 +5,8 @@ import { loadUserProgress, saveUserProgress } from '../services/localStorageServ
 import {
   login, signup, logout, restoreSession, forgotPassword, setActiveMode as persistActiveMode,
   refreshSessionRoles, verifyRegisterEmail, resendRegisterOtp, googleLogin, finalizeGoogleLogin,
-  appleLogin, finalizeAppleLogin, submitAppleEmailCompletion, type LegalMeta, type PendingAppleAuthorization,
-  type AppleLoginClientResult,
+  appleLogin, finalizeAppleLogin, submitAppleEmailCompletion, clearAuthSessionStorage,
+  type LegalMeta, type PendingAppleAuthorization, type AppleLoginClientResult,
 } from '../services/authService';
 import { notificationService } from '../services/notificationService';
 import { apiClient } from '../services/api/client';
@@ -137,6 +137,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     apiClient.onAuthExpired(() => {
+      clearMonitoringUser();
+      void clearAuthSessionStorage();
+      void clearAppCaches();
       setUser(GuestUser());
       setIsAuthenticated(false);
     });
@@ -602,8 +605,17 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const onLogout = useCallback(async () => {
     trackAuthEvent('logout');
-    notificationService.unregisterDeviceToken().catch(() => {});
-    logout().catch(() => {});
+    try {
+      await Promise.race([
+        notificationService.unregisterDeviceToken().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2000)),
+      ]);
+    } catch {
+    }
+    try {
+      await logout();
+    } catch {
+    }
     clearMonitoringUser();
     void clearAppCaches();
     setUser(GuestUser());
@@ -778,12 +790,58 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const isGuest = user.uid === 'guest-user';
 
+  const contextValue = React.useMemo(
+    () => ({
+      user,
+      isAuthenticated,
+      isGuest,
+      isInitializing,
+      authLoading,
+      isStorageLoaded,
+      isLoggingOut,
+      setUser,
+      setIsAuthenticated,
+      onGoogleLogin,
+      onAppleLogin,
+      onLogin,
+      onSignup,
+      onVerifyRegisterEmail,
+      onResendRegisterOtp,
+      onLogout,
+      confirmLogout,
+      onGuestContinue,
+      onForgotPassword,
+      setActiveMode,
+      setActiveRole: setActiveMode,
+      refreshSession,
+      handleResetProgress,
+    }),
+    [
+      user,
+      isAuthenticated,
+      isGuest,
+      isInitializing,
+      authLoading,
+      isStorageLoaded,
+      isLoggingOut,
+      onGoogleLogin,
+      onAppleLogin,
+      onLogin,
+      onSignup,
+      onVerifyRegisterEmail,
+      onResendRegisterOtp,
+      onLogout,
+      confirmLogout,
+      onGuestContinue,
+      onForgotPassword,
+      setActiveMode,
+      refreshSession,
+      handleResetProgress,
+    ],
+  );
+
   return (
-    <UserContext.Provider value={{
-      user, isAuthenticated, isGuest, isInitializing, authLoading, isStorageLoaded, isLoggingOut,
-      setUser, setIsAuthenticated, onGoogleLogin, onAppleLogin, onLogin, onSignup, onVerifyRegisterEmail, onResendRegisterOtp, onLogout, confirmLogout, onGuestContinue,
-      onForgotPassword, setActiveMode, setActiveRole: setActiveMode, refreshSession, handleResetProgress,
-    }}>
+    <UserContext.Provider value={contextValue}>
       {children}
       <LogoutModal
         visible={isLogoutModalVisible}

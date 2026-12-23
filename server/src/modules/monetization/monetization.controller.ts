@@ -19,6 +19,8 @@ import {
   createRazorpayOrderSchema,
   verifyRazorpayPaymentSchema,
   verifyIapSchema,
+  restoreIapSchema,
+  appleIapNotificationSchema,
   createCouponSchema,
   updateAdConfigSchema,
   createVendorDocumentSchema,
@@ -114,6 +116,31 @@ export const monetizationController = {
     res.json({ success: true, data });
   }),
 
+  restoreIap: catchAsync(async (req: any, res: Response) => {
+    const input = restoreIapSchema.parse(req.body);
+    const data = await iapService.restorePurchases(req.user!.id, input);
+    res.json({ success: true, data });
+  }),
+
+  appleIapNotification: catchAsync(async (req: Request, res: Response) => {
+    const input = appleIapNotificationSchema.parse(req.body);
+    const data = await iapService.handleAppleNotification(input.signedPayload);
+    res.json({ success: true, data });
+  }),
+
+  googlePlayNotification: catchAsync(async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization;
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const token = bearer || (req.query.token ? String(req.query.token) : undefined);
+    const data = await iapService.handleGoogleRtdn(req.body || {}, token);
+    res.json({ success: true, data });
+  }),
+
+  cancelMySubscription: catchAsync(async (req: any, res: Response) => {
+    const data = await iapService.cancelSubscription(req.user!.id, String(req.params.id));
+    res.json({ success: true, data });
+  }),
+
   listMyTransactions: catchAsync(async (req: any, res: Response) => {
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 20;
@@ -154,14 +181,16 @@ export const monetizationController = {
     res.send(buffer);
   }),
 
-  listTransactionsAdmin: catchAsync(async (req: Request, res: Response) => {
+  listTransactionsAdmin: catchAsync(async (req: any, res: Response) => {
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 20;
+    const role = String(req.user?.permission || '').toUpperCase();
+    const canViewRawPayload = role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'FINANCE_MANAGER';
     const result = await paymentsService.listTransactions({
       page,
       limit,
       userId: req.query.userId ? String(req.query.userId) : undefined,
-      includeRawPayload: true,
+      includeRawPayload: canViewRawPayload,
     });
     res.json({ success: true, ...result });
   }),

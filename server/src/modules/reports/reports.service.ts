@@ -49,7 +49,7 @@ export const reportsService = {
 
         if (params.format === 'csv') {
           const header = 'ID,Name,Email,Role,Check-ins,Reviews,Reels,Created At\n';
-          const rows = data.map(r => `${r.id},${csvSafe(r.name).replace(/,/g,' ')},${r.email},${r.role},${r.checkIns},${r.reviews},${r.reels},${r.createdAt}`).join('\n');
+          const rows = data.map(r => `${csvSafe(r.id)},${csvSafe(r.name).replace(/,/g,' ')},${csvSafe(r.email).replace(/,/g,' ')},${csvSafe(r.role)},${r.checkIns},${r.reviews},${r.reels},${r.createdAt}`).join('\n');
           return header + rows;
         }
         return { metrics: { total: data.length }, summary: `Users created between ${fromDate.toISOString()} and ${toDate.toISOString()}`, rows: data };
@@ -74,7 +74,7 @@ export const reportsService = {
 
         if (params.format === 'csv') {
           const header = 'ID,Business Name,Email,Phone,City,State,Status,Category,Offers,Reels,Created At\n';
-          const rows = data.map(r => `${r.id},${csvSafe(r.businessName).replace(/,/g,' ')},${r.email},${r.phone},${r.city},${r.state},${r.status},${csvSafe(r.category)},${r.offers},${r.reels},${r.createdAt}`).join('\n');
+          const rows = data.map(r => `${csvSafe(r.id)},${csvSafe(r.businessName).replace(/,/g,' ')},${csvSafe(r.email).replace(/,/g,' ')},${csvSafe(r.phone).replace(/,/g,' ')},${csvSafe(r.city).replace(/,/g,' ')},${csvSafe(r.state).replace(/,/g,' ')},${csvSafe(r.status)},${csvSafe(r.category)},${r.offers},${r.reels},${r.createdAt}`).join('\n');
           return header + rows;
         }
         return { metrics: { total: data.length }, summary: `Vendors with activity between ${fromDate.toISOString()} and ${toDate.toISOString()}`, rows: data };
@@ -107,7 +107,7 @@ export const reportsService = {
 
         if (params.format === 'csv') {
           const header = 'ID,Name,Category,City,State,Status,Source,Rating,Reviews,Check-ins,Reels,Created At\n';
-          const rows = data.map(r => `${r.id},${csvSafe(r.name).replace(/,/g,' ')},${csvSafe(r.category)},${r.city},${r.state},${r.status},${r.source},${r.rating||''},${r.reviewCount},${r.checkIns},${r.reviews},${r.reels},${r.createdAt}`).join('\n');
+          const rows = data.map(r => `${csvSafe(r.id)},${csvSafe(r.name).replace(/,/g,' ')},${csvSafe(r.category)},${csvSafe(r.city).replace(/,/g,' ')},${csvSafe(r.state).replace(/,/g,' ')},${csvSafe(r.status)},${csvSafe(r.source)},${r.rating||''},${r.reviewCount},${r.checkIns},${r.reviews},${r.reels},${r.createdAt}`).join('\n');
           return header + rows;
         }
         return { metrics: { total: data.length }, summary: `Places created between ${fromDate.toISOString()} and ${toDate.toISOString()}`, rows: data };
@@ -135,7 +135,7 @@ export const reportsService = {
 
         if (params.format === 'csv') {
           const header = 'ID,Offer,Value,Points,Vendor,City,State,Date\n';
-          const rows = data.map(r => `${r.id},${csvSafe(r.offer).replace(/,/g,' ')},${r.value||0},${r.pointsRequired||0},${csvSafe(r.vendor).replace(/,/g,' ')},${r.city||''},${r.state||''},${r.date}`).join('\n');
+          const rows = data.map(r => `${csvSafe(r.id)},${csvSafe(r.offer).replace(/,/g,' ')},${r.value||0},${r.pointsRequired||0},${csvSafe(r.vendor).replace(/,/g,' ')},${csvSafe(r.city||'').replace(/,/g,' ')},${csvSafe(r.state||'').replace(/,/g,' ')},${r.date}`).join('\n');
           return header + rows;
         }
         const totalPoints = data.reduce((sum, r) => sum + Number(r.pointsRequired || 0), 0);

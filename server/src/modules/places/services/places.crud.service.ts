@@ -15,6 +15,7 @@ import {
 } from './places.helpers';
 import { syncPlaceImageRecords, deleteCloudinaryImageIfOrphan } from './place-images.sync';
 import { dedupePlacesByLocation } from '../../../shared/utils/placeDedupe';
+import { cache, cacheKey } from '../../../config/cache';
 import { walletService } from '../../wallet/wallet.service';
 import { pointRulesService } from '../../point-rules/pointRules.service';
 import { logger } from '../../../config/logger';
@@ -168,6 +169,27 @@ export const placesCrudService = {
       Object.assign(where, applyPublicPlacePrismaFilter({ mergedIntoId: null }, false));
     }
 
+    const canUsePublicCache = !viewer?.isAdmin && !viewer?.userId && !query.status;
+    const publicListCacheKey = canUsePublicCache
+      ? cacheKey(
+          'places',
+          'list',
+          String(pagination.page),
+          String(pagination.limit),
+          String(query.category || ''),
+          String(query.city || ''),
+          String(query.state || ''),
+          String(query.search || ''),
+        )
+      : null;
+
+    if (publicListCacheKey) {
+      const cached = await cache.get<{ rows: any[]; total: number }>(publicListCacheKey);
+      if (cached) {
+        return paginatedResponse(cached.rows, cached.total, pagination);
+      }
+    }
+
     const [data, total] = await Promise.all([
       prisma.place.findMany({
         select: placeListSelect,
@@ -181,6 +203,10 @@ export const placesCrudService = {
 
     // Admin needs every DB row for moderation; dedupe is for tourist discovery only.
     const rows = viewer?.isAdmin ? data : dedupePlacesByLocation(data);
+
+    if (publicListCacheKey) {
+      await cache.set(publicListCacheKey, { rows, total }, 30);
+    }
 
     return paginatedResponse(rows, total, pagination);
   },

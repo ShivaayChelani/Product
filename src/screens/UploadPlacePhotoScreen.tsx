@@ -12,6 +12,7 @@ import {
   Alert,
   ActivityIndicator,
   Linking,
+  PermissionsAndroid,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { MaterialIcons } from '../utils/Icons';
@@ -191,15 +192,31 @@ export default function UploadPlacePhotoScreen() {
         text: 'Take Photo',
         onPress: async () => {
           try {
+            if (Platform.OS === 'android') {
+              const granted = await PermissionsAndroid.request(
+                PermissionsAndroid.PERMISSIONS.CAMERA,
+                {
+                  title: 'Camera Permission',
+                  message: 'PalSafar needs camera access to capture place photos.',
+                  buttonPositive: 'Allow',
+                  buttonNegative: 'Cancel',
+                },
+              );
+              if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+                Alert.alert('Permission needed', 'Enable camera access in settings to take a photo.');
+                return;
+              }
+            }
             const result = await ImagePicker.launchCamera({
               mediaType: 'photo',
               quality: 0.8,
             });
-            if (result.assets && result.assets[0].uri) {
-              setImageUri(result.assets[0].uri);
+            const pickedUri = result.assets?.[0]?.uri;
+            if (pickedUri) {
+              setImageUri(pickedUri);
             }
           } catch {
-            /* ignore */
+            Alert.alert('Camera unavailable', 'Could not open the camera. Please try choosing from gallery.');
           }
         },
       },
@@ -211,11 +228,12 @@ export default function UploadPlacePhotoScreen() {
               mediaType: 'photo',
               quality: 0.8,
             });
-            if (result.assets && result.assets[0].uri) {
-              setImageUri(result.assets[0].uri);
+            const pickedUri = result.assets?.[0]?.uri;
+            if (pickedUri) {
+              setImageUri(pickedUri);
             }
           } catch {
-            /* ignore */
+            Alert.alert('Gallery unavailable', 'Could not open the photo library.');
           }
         },
       },

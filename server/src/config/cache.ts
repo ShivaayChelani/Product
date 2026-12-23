@@ -4,9 +4,27 @@ interface CacheEntry<T> {
 }
 
 class MemoryCache {
+  private static readonly MAX_ENTRIES = 5000;
   private store = new Map<string, CacheEntry<unknown>>();
   private hitCount = 0;
   private missCount = 0;
+
+  private evictIfNeeded(key: string): void {
+    if (this.store.has(key) || this.store.size < MemoryCache.MAX_ENTRIES) {
+      return;
+    }
+    const now = Date.now();
+    for (const [k, entry] of this.store) {
+      if (now > entry.expiresAt) {
+        this.store.delete(k);
+      }
+    }
+    while (this.store.size >= MemoryCache.MAX_ENTRIES) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.store.delete(oldestKey);
+    }
+  }
 
   async get<T>(key: string): Promise<T | null> {
     const entry = this.store.get(key);
@@ -24,6 +42,7 @@ class MemoryCache {
   }
 
   async set<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+    this.evictIfNeeded(key);
     this.store.set(key, {
       value,
       expiresAt: Date.now() + ttlSeconds * 1000,

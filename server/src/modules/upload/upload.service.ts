@@ -15,10 +15,16 @@ interface MediaActor {
 }
 
 /** Same-process ownership for freshly uploaded assets (tests + single-instance). */
+const MAX_UPLOAD_OWNERS = 2000;
 const uploadOwners = new Map<string, string>();
 
 function rememberOwner(publicId: string, userId: string) {
+  uploadOwners.delete(publicId);
   uploadOwners.set(publicId, userId);
+  if (uploadOwners.size > MAX_UPLOAD_OWNERS) {
+    const oldest = uploadOwners.keys().next().value;
+    if (oldest) uploadOwners.delete(oldest);
+  }
 }
 
 async function assertCanDelete(
@@ -109,5 +115,6 @@ export const uploadService = {
     }
     await assertCanDelete(id, resourceType, actor);
     await cloudinary.uploader.destroy(id, { resource_type: resourceType });
+    uploadOwners.delete(id);
   },
 };

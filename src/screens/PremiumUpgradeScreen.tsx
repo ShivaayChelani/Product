@@ -6,6 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { monetizationApi } from '../services/api/monetization';
+import { ensurePlatformCheckoutAllowed } from '../services/iapBilling';
 import { useEntitlements } from '../context/EntitlementContext';
 import { useUserContext } from '../context/UserContext';
 import { useBottomSafePadding } from '../design/responsive';
@@ -44,6 +45,11 @@ export default function PremiumUpgradeScreen({ onBack }: { onBack?: () => void }
 
   const checkout = async (plan: { id: string; name: string }, period: 'MONTHLY' | 'YEARLY' | 'LIFETIME') => {
     if (busy || isPremium) return;
+    const allowed = await ensurePlatformCheckoutAllowed({
+      audience: 'USER_PREMIUM',
+      onRefreshEntitlements: refreshEntitlements,
+    });
+    if (!allowed) return;
     setBusy(true);
     try {
       const order = await monetizationApi.createRazorpayOrder(plan.id, period);

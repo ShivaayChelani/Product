@@ -29,6 +29,23 @@ blockedNets.addSubnet('fc00::', 7, 'ipv6');
 blockedNets.addSubnet('fe80::', 10, 'ipv6');
 blockedNets.addSubnet('ff00::', 8, 'ipv6');
 blockedNets.addSubnet('2001:db8::', 32, 'ipv6');
+blockedNets.addSubnet('64:ff9b::', 96, 'ipv6');
+blockedNets.addSubnet('64:ff9b:1::', 48, 'ipv6');
+blockedNets.addSubnet('100::', 64, 'ipv6');
+blockedNets.addSubnet('2002::', 16, 'ipv6');
+
+function parseMappedIpv4(normalized: string): string | null {
+  if (!normalized.startsWith('::ffff:')) return null;
+  const tail = normalized.slice('::ffff:'.length);
+  if (net.isIP(tail) === 4) return tail;
+  const parts = tail.split(':');
+  if (parts.length === 2 && /^[0-9a-f]{1,4}$/.test(parts[0]) && /^[0-9a-f]{1,4}$/.test(parts[1])) {
+    const hi = parseInt(parts[0], 16);
+    const lo = parseInt(parts[1], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return null;
+}
 
 function stripHostBrackets(host: string): string {
   if (host.startsWith('[') && host.endsWith(']')) {
@@ -41,7 +58,11 @@ export function isPrivateOrLocalIp(ip: string): boolean {
   const normalized = stripHostBrackets(ip.trim().toLowerCase());
   const family = net.isIP(normalized);
   if (family === 4) return blockedNets.check(normalized, 'ipv4');
-  if (family === 6) return blockedNets.check(normalized, 'ipv6');
+  if (family === 6) {
+    const mappedIpv4 = parseMappedIpv4(normalized);
+    if (mappedIpv4) return blockedNets.check(mappedIpv4, 'ipv4');
+    return blockedNets.check(normalized, 'ipv6');
+  }
   return true;
 }
 

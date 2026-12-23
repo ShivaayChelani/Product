@@ -72,6 +72,10 @@ describe('Public vendor listing entitlement', () => {
     if (seededVendorId) {
       const row = await prisma.vendor.findUnique({ where: { id: seededVendorId }, select: { userId: true } });
       seededUserId = row?.userId || '';
+      await prisma.vendor.update({
+        where: { id: seededVendorId },
+        data: { status: 'APPROVED', suspendedAt: null },
+      });
     }
 
     const hiddenUser = await prisma.user.create({

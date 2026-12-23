@@ -15,11 +15,7 @@ export interface Column<T> {
   skipExport?: boolean;
 }
 
-function escapeCsvCell(value: unknown): string {
-  const str = value == null ? "" : String(value);
-  if (/[",\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
-  return str;
-}
+import { escapeCsvCell } from "@/lib/exportUtils";
 
 export function exportTableCsv<T extends Record<string, unknown>>(
   columns: Column<T>[],

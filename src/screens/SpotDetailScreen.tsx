@@ -377,7 +377,9 @@ export default function SpotDetailScreen({
       setQuizVisible(false);
       const pointsEarned = quizCorrectCount === quizQuestions.length ? 25 : 5;
       handleCompleteActivity(`quiz_${spot.id}`, pointsEarned);
-      placesApi.recordStat(spot.id, 'checkin').catch(console.warn);
+      placesApi.recordStat(spot.id, 'checkin').catch((err) => {
+        if (__DEV__) console.warn(err);
+      });
       Alert.alert(
         'Quiz Finished!',
         `You answered ${quizCorrectCount}/${quizQuestions.length} correct. Earned +${pointsEarned} Points!`
@@ -435,7 +437,9 @@ export default function SpotDetailScreen({
       if (isSolved) {
         setPuzzleSolved(true);
         handleCompleteActivity(`puzzle_${spot.id}`, 50);
-        placesApi.recordStat(spot.id, 'checkin').catch(console.warn);
+        placesApi.recordStat(spot.id, 'checkin').catch((err) => {
+        if (__DEV__) console.warn(err);
+      });
       }
     }
   };

@@ -4,9 +4,20 @@ import { calibrateOsrmDrivingSeconds } from '../location/travelTime';
 
 const DIRECTIONS_TIMEOUT_MS = 5000;
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_DIRECTIONS_CACHE_ENTRIES = 200;
 
 type CachedRoute = RouteResult & { expiresAt: number };
 const directionsCache = new Map<string, CachedRoute>();
+
+function setBoundedDirectionsCache(key: string, value: CachedRoute): void {
+  if (directionsCache.has(key)) directionsCache.delete(key);
+  while (directionsCache.size >= MAX_DIRECTIONS_CACHE_ENTRIES) {
+    const oldest = directionsCache.keys().next().value;
+    if (oldest === undefined) break;
+    directionsCache.delete(oldest);
+  }
+  directionsCache.set(key, value);
+}
 
 function roundCoord(n: number): number {
   return Math.round(n * 10000) / 10000;
@@ -128,7 +139,7 @@ export async function getBackendDirectionsRoute(
       provider: payload?.provider === 'osrm' ? 'osrm' : 'google',
     };
 
-    directionsCache.set(cacheKey, {
+    setBoundedDirectionsCache(cacheKey, {
       ...result,
       expiresAt: Date.now() + CACHE_TTL_MS,
     });

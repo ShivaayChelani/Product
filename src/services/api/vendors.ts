@@ -486,7 +486,7 @@ export const vendorsApi = {
 
   async setVendorReelArchived(reelId: string, archived: boolean) {
     const res = await apiClient.patch<VendorReel>(
-      API_CONFIG.endpoints.vendors.archiveReel(reelId),
+      API_CONFIG.endpoints.vendors.archiveReel(encodeURIComponent(reelId)),
       { archived },
     );
     return res.data;

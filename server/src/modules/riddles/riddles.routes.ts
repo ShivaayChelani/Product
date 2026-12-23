@@ -5,9 +5,30 @@ import { authenticate, requireAdmin } from '../../middleware/auth';
 import { requireContentOps } from '../../middleware/adminCapabilities';
 import { validate } from '../../middleware/validate';
 import { submitAnswerSchema, locationQuerySchema, importIdParamsSchema } from './riddles.validation';
-import { huntAnswerLimiter } from '../../config/rateLimit';
+import path from 'path';
+import { huntAnswerLimiter, spreadsheetImportLimiter } from '../../config/rateLimit';
+import { ApiError } from '../../shared/utils/ApiError';
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const ALLOWED_SPREADSHEET_EXTS = new Set(['.xlsx', '.xls', '.csv']);
+const ALLOWED_SPREADSHEET_MIMES = new Set([
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+  'text/csv',
+  'application/csv',
+  'application/octet-stream',
+]);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_SPREADSHEET_EXTS.has(ext) || !ALLOWED_SPREADSHEET_MIMES.has(file.mimetype)) {
+      return cb(new ApiError(400, 'Invalid spreadsheet file type. Only .xlsx, .xls, and .csv are allowed.'));
+    }
+    cb(null, true);
+  },
+});
 
 // ──────────────── User Router (mounted at /riddles) ────────────────
 const router = Router();
@@ -44,8 +65,8 @@ export const adminRouter = Router();
 adminRouter.use(authenticate, requireAdmin);
 
 // Excel Bulk Import
-adminRouter.post('/bulk-import/validate', requireContentOps, upload.single('file'), riddlesController.bulkImportValidate);
-adminRouter.post('/bulk-import/confirm', requireContentOps, riddlesController.bulkImportConfirm);
+adminRouter.post('/bulk-import/validate', requireContentOps, spreadsheetImportLimiter, upload.single('file'), riddlesController.bulkImportValidate);
+adminRouter.post('/bulk-import/confirm', requireContentOps, spreadsheetImportLimiter, riddlesController.bulkImportConfirm);
 
 // Dashboard
 adminRouter.get('/overview', riddlesController.getOverview);

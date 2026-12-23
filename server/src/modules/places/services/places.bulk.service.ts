@@ -1,4 +1,5 @@
 import { prisma } from '../../../config/database';
+import { cache } from '../../../config/cache';
 import { generateSlug, sanitizeImageMetadata } from './places.helpers';
 import { validateBulkCoordinates } from './place-coordinates';
 import { normalizeForMatch } from '../../../shared/utils/canonicalText';
@@ -155,6 +156,7 @@ export const placesBulkService = {
     }
 
     const resolvedStatus = importStatus(options?.status);
+    let mutatedPlaces = false;
 
     for (let i = 0; i < input.length; i += BATCH_SIZE) {
       const batch = input.slice(i, i + BATCH_SIZE);
@@ -259,6 +261,7 @@ export const placesBulkService = {
             )
           );
           result.created += records.length;
+          mutatedPlaces = true;
         } catch (err: any) {
           result.errors += toCreate.length;
           result.errorDetails.push({ name: `batch ${Math.floor(i / BATCH_SIZE) + 1}`, error: err.message });
@@ -291,10 +294,15 @@ export const placesBulkService = {
               return prisma.place.update({ where: { id: p.id }, data });
             })
           );
+          mutatedPlaces = true;
         } catch (err: any) {
           result.errorDetails.push({ name: `overwrite batch ${Math.floor(i / BATCH_SIZE) + 1}`, error: err.message });
         }
       }
+    }
+
+    if (mutatedPlaces) {
+      await cache.delPattern('places:');
     }
 
     return result;

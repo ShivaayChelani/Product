@@ -6,6 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { monetizationApi } from '../services/api/monetization';
+import { ensurePlatformCheckoutAllowed } from '../services/iapBilling';
 import { useEntitlements } from '../context/EntitlementContext';
 import { useUserContext } from '../context/UserContext';
 import { useBottomSafePadding } from '../design/responsive';
@@ -86,6 +87,14 @@ export default function VendorSubscriptionScreen({ onBack }: { onBack?: () => vo
   const checkout = async (plan: SubscriptionPlanClient) => {
     const price = monthlyPrice(plan);
     if (!price || busy) return;
+    const allowed = await ensurePlatformCheckoutAllowed({
+      audience: 'VENDOR',
+      onRefreshEntitlements: refreshEntitlements,
+    });
+    if (!allowed) {
+      setConfirming(null);
+      return;
+    }
     setBusy(true);
     try {
       const order = await monetizationApi.createRazorpayOrder(plan.id, price.period as any);

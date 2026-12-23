@@ -661,8 +661,6 @@ export default function DatabaseHealthPage() {
             <ExplorerTab />
           )}
 
-          {tab === "explorer" && <ExplorerTab />}
-
           {tab === "realdata" && integrity && (
             <div className="space-y-6">
               <div className="rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">

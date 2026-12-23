@@ -35,8 +35,19 @@ const FALLBACK_WALK_METERS_PER_SECOND = (DEFAULT_WALKING_SPEED_KMH * 1000) / 360
 
 type CacheEntry = { result: TravelTimeResult; expiresAt: number };
 
+const MAX_TRAVEL_CACHE_ENTRIES = 250;
 const travelCache = new Map<string, CacheEntry>();
 const inFlightTravel = new Map<string, Promise<TravelTimeResult | null>>();
+
+function setBoundedTravelCache(key: string, entry: CacheEntry): void {
+  if (travelCache.has(key)) travelCache.delete(key);
+  while (travelCache.size >= MAX_TRAVEL_CACHE_ENTRIES) {
+    const oldest = travelCache.keys().next().value;
+    if (oldest === undefined) break;
+    travelCache.delete(oldest);
+  }
+  travelCache.set(key, entry);
+}
 
 export function originBucketKey(lat: number, lng: number): string {
   const q = (n: number) => (Math.floor(n / 0.0002) * 0.0002).toFixed(4);
@@ -160,7 +171,7 @@ async function computeTravelTime(
       source: 'routing',
       provider: trafficRouted.provider ?? 'google',
     };
-    travelCache.set(cacheKey, {
+    setBoundedTravelCache(cacheKey, {
       result,
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
@@ -188,7 +199,7 @@ async function computeTravelTime(
       source: 'routing',
       provider: 'osrm',
     };
-    travelCache.set(cacheKey, {
+    setBoundedTravelCache(cacheKey, {
       result,
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
@@ -212,7 +223,7 @@ async function computeTravelTime(
     source: 'fallback',
     provider: 'fallback',
   };
-  travelCache.set(cacheKey, {
+  setBoundedTravelCache(cacheKey, {
     result,
     expiresAt: Date.now() + 2 * 60 * 1000,
   });

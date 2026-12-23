@@ -51,7 +51,7 @@ export type BlockedUserRow = {
   blockedUser: {
     id: string;
     name: string;
-    email: string;
+    email?: string;
     avatar: string | null;
     verificationStatus: string;
   };

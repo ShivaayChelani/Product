@@ -1,4 +1,4 @@
-import { View, Text, TextInput, ScrollView, FlatList, TouchableOpacity, ActivityIndicator, Image, Alert, StyleSheet, Animated } from 'react-native';
+import { View, Text, TextInput, ScrollView, FlatList, TouchableOpacity, ActivityIndicator, Image, Alert, StyleSheet, Animated, Platform } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -779,7 +779,9 @@ export default function SearchScreen({
     }
   };
 
-  const renderSearchRow = ({ item: row }: { item: SearchRenderableRow }) => (
+  const searchKeyExtractor = useCallback((item: SearchRenderableRow) => item.key, []);
+
+  const renderSearchRow = useCallback(({ item: row }: { item: SearchRenderableRow }) => (
     <ResultCard
       type={row.type}
       item={row.item}
@@ -789,7 +791,7 @@ export default function SearchScreen({
       onAddPress={isItineraryMode ? () => handleResultPress(row.type, row.item) : undefined}
       onPress={() => handleResultPress(row.type, row.item)}
     />
-  );
+  ), [handleResultPress, isItineraryMode]);
 
   const activeRenderableRows = useMemo(() => {
     if (hiddenGemBrowseRows) return hiddenGemBrowseRows;
@@ -1052,10 +1054,14 @@ export default function SearchScreen({
       ) : (
         <FlatList
           data={activeRenderableRows}
-          keyExtractor={item => item.key}
+          keyExtractor={searchKeyExtractor}
           renderItem={renderSearchRow}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[styles.content, { paddingBottom: scrollPadBottom }]}
           ListHeaderComponent={renderableCount > 0 ? resultsListHeader : null}
           ListEmptyComponent={resultsEmptyComponent}

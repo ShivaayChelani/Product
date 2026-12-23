@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { View, StyleSheet } from 'react-native';
 import ToastItem, { type ToastData, type ToastType } from '../components/Toast';
 
@@ -47,8 +47,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     showToast(message, 'info', duration);
   }, [showToast]);
 
+  const contextValue = useMemo(
+    () => ({ showToast, showError, showSuccess, showWarning, showInfo }),
+    [showToast, showError, showSuccess, showWarning, showInfo],
+  );
+
   return (
-    <ToastContext.Provider value={{ showToast, showError, showSuccess, showWarning, showInfo }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
         {toasts.map(t => (

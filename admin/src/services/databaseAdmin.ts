@@ -172,7 +172,7 @@ export type ExplorerColumn = {
 };
 
 export async function getExplorerTableSchema(tableName: string): Promise<{ table: string; columns: ExplorerColumn[] }> {
-  const res = await client.get<SingleResponse<{ table: string; columns: ExplorerColumn[] }>>(`/admin/database/explorer/tables/${tableName}/schema`);
+  const res = await client.get<SingleResponse<{ table: string; columns: ExplorerColumn[] }>>(`/admin/database/explorer/tables/${encodeURIComponent(tableName)}/schema`);
   return res.data.data;
 }
 
@@ -190,6 +190,6 @@ export async function getExplorerTableRecords(tableName: string, page: number, p
   });
   if (search) params.set('search', search);
 
-  const res = await client.get<SingleResponse<{ table: string; pagination: ExplorerPagination; records: any[] }>>(`/admin/database/explorer/tables/${tableName}/records?${params.toString()}`);
+  const res = await client.get<SingleResponse<{ table: string; pagination: ExplorerPagination; records: any[] }>>(`/admin/database/explorer/tables/${encodeURIComponent(tableName)}/records?${params.toString()}`);
   return res.data.data;
 }

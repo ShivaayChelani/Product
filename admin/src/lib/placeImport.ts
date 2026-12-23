@@ -10,7 +10,8 @@
  *   image_author, image_license
  */
 
-import * as XLSX from "xlsx";
+import readXlsxFile, { type Row, type Sheet } from "read-excel-file/universal";
+import writeXlsxFile from "write-excel-file/browser";
 
 export type ParsedPlaceRow = {
   name: string;
@@ -671,26 +672,34 @@ function sheetHasPlaceHeader(headers: string[]): boolean {
   });
 }
 
-function objectsFromSheet(sheet: XLSX.WorkSheet): Record<string, unknown>[] {
-  const grid = XLSX.utils.sheet_to_json<(string | number | boolean | null)[]>(sheet, {
-    header: 1,
-    defval: "",
-    raw: false,
-    blankrows: false,
-  });
-  const headerIdx = grid.findIndex((row) => sheetHasPlaceHeader((row || []).map((c) => String(c ?? ""))));
-  if (headerIdx < 0) {
-    return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "", raw: false });
-  }
-  const headers = (grid[headerIdx] || []).map((h, i) => String(h || "").trim() || `column_${i + 1}`);
+function formatSpreadsheetCell(value: unknown): string {
+  if (value == null) return "";
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+function objectsFromSheetRows(grid: Row[]): Record<string, unknown>[] {
+  if (!grid.length) return [];
+  const nonEmptyGrid = grid.filter((row) =>
+    (row || []).some((cell) => cell != null && String(cell).trim() !== ""),
+  );
+  if (!nonEmptyGrid.length) return [];
+
+  const headerIdx = nonEmptyGrid.findIndex((row) =>
+    sheetHasPlaceHeader((row || []).map((c) => formatSpreadsheetCell(c))),
+  );
+  const resolvedHeaderIdx = headerIdx >= 0 ? headerIdx : 0;
+  const headers = (nonEmptyGrid[resolvedHeaderIdx] || []).map(
+    (h, i) => formatSpreadsheetCell(h).trim() || `column_${i + 1}`,
+  );
   const objects: Record<string, unknown>[] = [];
-  for (const row of grid.slice(headerIdx + 1)) {
+  for (const row of nonEmptyGrid.slice(resolvedHeaderIdx + 1)) {
     const obj: Record<string, unknown> = {};
     let any = false;
     headers.forEach((h, i) => {
-      const v = row?.[i];
+      const v = formatSpreadsheetCell(row?.[i]);
       obj[h] = v;
-      if (v != null && String(v).trim()) any = true;
+      if (v.trim()) any = true;
     });
     if (any) objects.push(obj);
   }
@@ -698,17 +707,15 @@ function objectsFromSheet(sheet: XLSX.WorkSheet): Record<string, unknown>[] {
 }
 
 /** Pick the worksheet that actually contains place rows (not a cover/notes sheet). */
-export function objectsFromWorkbook(workbook: XLSX.WorkBook): Record<string, unknown>[] {
-  if (!workbook.SheetNames.length) return [];
+export function objectsFromWorkbook(sheets: Sheet[]): Record<string, unknown>[] {
+  if (!sheets.length) return [];
   const ordered = [
-    ...workbook.SheetNames.filter((n) => /place/i.test(n)),
-    ...workbook.SheetNames.filter((n) => !/place/i.test(n)),
+    ...sheets.filter((s) => /place/i.test(s.sheet)),
+    ...sheets.filter((s) => !/place/i.test(s.sheet)),
   ];
   let fallback: Record<string, unknown>[] = [];
-  for (const name of ordered) {
-    const sheet = workbook.Sheets[name];
-    if (!sheet) continue;
-    const rows = objectsFromSheet(sheet);
+  for (const sheet of ordered) {
+    const rows = objectsFromSheetRows(sheet.data || []);
     if (!rows.length) continue;
     if (sheetHasPlaceHeader(Object.keys(rows[0] || {}))) return rows;
     if (rows.length > fallback.length) fallback = rows;
@@ -716,12 +723,30 @@ export function objectsFromWorkbook(workbook: XLSX.WorkBook): Record<string, unk
   return fallback;
 }
 
-export function parseSpreadsheetBuffer(buf: ArrayBuffer | Uint8Array): ParsePlacesResult {
-  const workbook = XLSX.read(buf, { type: "array", cellDates: true });
-  if (!workbook.SheetNames.length) {
-    return emptyParse([], ["Workbook has no sheets."]);
+export async function parseSpreadsheetBuffer(buf: ArrayBuffer | Uint8Array): Promise<ParsePlacesResult> {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0
+  ) {
+    return emptyParse([], [
+      "Legacy binary .xls files are not supported. Save the spreadsheet as .xlsx or .csv and retry.",
+    ]);
   }
-  return rowsFromObjects(objectsFromWorkbook(workbook));
+  try {
+    const sheets = await readXlsxFile(bytes, { trim: false });
+    if (!sheets.length) {
+      return emptyParse([], ["Workbook has no sheets."]);
+    }
+    return rowsFromObjects(objectsFromWorkbook(sheets));
+  } catch (err) {
+    return emptyParse([], [
+      err instanceof Error ? err.message : "Could not parse .xlsx spreadsheet.",
+    ]);
+  }
 }
 
 export const PLACE_IMPORT_TEMPLATE_HEADERS: readonly string[] = [...CANONICAL_HEADERS];
@@ -756,8 +781,9 @@ export const PLACE_IMPORT_TEMPLATE_SAMPLE: string[][] = [
 ];
 
 function escapeCsvCell(cellValue: unknown): string {
-  const cell = cellValue == null ? "" : String(cellValue);
-  const needsQuote = /[",\n]/.test(cell);
+  const raw = cellValue == null ? "" : String(cellValue);
+  const cell = /^[=+\t\r@]|^-(?![0-9]+(?:\.[0-9]+)?$)/.test(raw) ? `'${raw}` : raw;
+  const needsQuote = /[",\n\r]/.test(cell);
   const escaped = cell.replace(/"/g, '""');
   return needsQuote ? `"${escaped}"` : escaped;
 }
@@ -782,17 +808,12 @@ export function downloadTemplateCsv(): void {
   URL.revokeObjectURL(url);
 }
 
-export function downloadTemplateXlsx(): void {
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([
-    [...PLACE_IMPORT_TEMPLATE_HEADERS],
-    ...PLACE_IMPORT_TEMPLATE_SAMPLE,
-  ]);
-  XLSX.utils.book_append_sheet(wb, ws, "Places");
-  const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-  const blob = new Blob([out], {
-    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  });
+export async function downloadTemplateXlsx(): Promise<void> {
+  const sheetData = [
+    [...PLACE_IMPORT_TEMPLATE_HEADERS].map((v) => ({ value: v })),
+    ...PLACE_IMPORT_TEMPLATE_SAMPLE.map((row) => row.map((v) => ({ value: v }))),
+  ];
+  const blob = await writeXlsxFile(sheetData, { sheet: "Places" }).toBlob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

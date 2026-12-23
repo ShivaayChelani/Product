@@ -53,94 +53,92 @@ import { configureGoogleSignIn } from './src/config/googleAuth';
 
 function AppInitializer({ children }: { children: React.ReactNode }) {
   useEffect(() => {
+    let cancelled = false;
     let notificationCleanup: (() => void) | null = null;
 
     (async () => {
-      // Firebase Analytics dev check
       if (__DEV__) {
-        try {
-          await analytics().logEvent('palsafar_analytics_test', {
+        void analytics()
+          .logEvent('palsafar_analytics_test', {
             source: 'app_start',
-            app_version: '1.1.4',
+            app_version: '1.1.5',
+          })
+          .then(() => {
+            console.log('[Firebase Analytics] Test event logged successfully');
+          })
+          .catch((err) => {
+            console.warn('[Firebase Analytics] Test event failed:', err);
           });
-
-          console.log(
-            '[Firebase Analytics] Test event logged successfully'
-          );
-        } catch (err) {
-          console.warn(
-            '[Firebase Analytics] Test event failed:',
-            err
-          );
-        }
       }
 
       try {
         configureGoogleSignIn();
       } catch (err) {
-        console.warn('[AppInitializer] Google Sign-In configure skipped:', err);
+        if (__DEV__) {
+          console.warn('[AppInitializer] Google Sign-In configure skipped:', err);
+        }
       }
 
       try {
         if (DEV_FLAGS.USE_SERVER_API) {
           await apiClient.init();
-
           await syncService.init();
-
           syncService.sync();
         }
       } catch (err) {
-        console.warn(
-          '[AppInitializer] API client/sync init failed:',
-          err
-        );
-
+        if (__DEV__) {
+          console.warn('[AppInitializer] API client/sync init failed:', err);
+        }
         captureNonFatal(err, {
           source: 'AppInitializer',
           step: 'api_sync',
         });
       }
 
-      try {
-        await adsService.refreshConfig();
-
-        if (
-          adsService.getConfig().showAds &&
-          !adsService.getConfig().killSwitch
-        ) {
-          await adsService.init();
-        }
-      } catch (err) {
-        console.warn(
-          '[AppInitializer] Ads init skipped:',
-          err
-        );
-
-        captureNonFatal(err, {
-          source: 'AppInitializer',
-          step: 'ads',
-        });
-      }
-
-      try {
-        notificationCleanup =
-          await notificationService.initHandlers();
-
-        await notificationService.refreshUnreadBadgeCount();
-      } catch (err) {
-        console.warn(
-          '[AppInitializer] Notification handlers failed:',
-          err
-        );
-
-        captureNonFatal(err, {
-          source: 'AppInitializer',
-          step: 'notifications',
-        });
-      }
+      await Promise.allSettled([
+        (async () => {
+          try {
+            await adsService.refreshConfig();
+            if (
+              adsService.getConfig().showAds &&
+              !adsService.getConfig().killSwitch
+            ) {
+              await adsService.init();
+            }
+          } catch (err) {
+            if (__DEV__) {
+              console.warn('[AppInitializer] Ads init skipped:', err);
+            }
+            captureNonFatal(err, {
+              source: 'AppInitializer',
+              step: 'ads',
+            });
+          }
+        })(),
+        (async () => {
+          try {
+            const cleanup = await notificationService.initHandlers();
+            if (cancelled) {
+              cleanup?.();
+              return;
+            }
+            notificationCleanup = cleanup;
+            await notificationService.refreshUnreadBadgeCount();
+          } catch (err) {
+            if (__DEV__) {
+              console.warn('[AppInitializer] Notification handlers failed:', err);
+            }
+            captureNonFatal(err, {
+              source: 'AppInitializer',
+              step: 'notifications',
+            });
+          }
+        })(),
+      ]);
     })();
 
     return () => {
+      cancelled = true;
       notificationCleanup?.();
     };
   }, []);

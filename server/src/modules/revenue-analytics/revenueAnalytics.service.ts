@@ -39,6 +39,7 @@ export const revenueAnalyticsService = {
       SELECT COUNT(*)::int as total, COALESCE(SUM(vo.discount_value), 0) as value
       FROM redemptions r
       JOIN vendor_offers vo ON r.offer_id = vo.id
+      JOIN vendors v ON r.vendor_id = v.id
       WHERE r.status = 'VERIFIED' AND ${whereSQL}
     `;
 
@@ -58,6 +59,7 @@ export const revenueAnalyticsService = {
       SELECT vo.category, COUNT(*)::int as redemptions, COALESCE(SUM(vo.discount_value), 0) as value
       FROM redemptions r
       JOIN vendor_offers vo ON r.offer_id = vo.id
+      JOIN vendors v ON r.vendor_id = v.id
       WHERE r.status = 'VERIFIED' AND ${whereSQL}
       GROUP BY vo.category
       ORDER BY value DESC
@@ -182,7 +184,7 @@ export const revenueAnalyticsService = {
         ORDER BY r.created_at DESC
       `;
       const header = 'ID,Date,Offer,Vendor,City,Value\n';
-      const rows = data.map(r => `${r.id},${r.date},${csvSafe(r.offer).replace(/,/g,'')},${csvSafe(r.vendor).replace(/,/g,'')},${r.city},${r.value}`).join('\n');
+      const rows = data.map(r => `${csvSafe(r.id)},${r.date},${csvSafe(r.offer).replace(/,/g,'')},${csvSafe(r.vendor).replace(/,/g,'')},${csvSafe(r.city).replace(/,/g,'')},${r.value}`).join('\n');
       return header + rows;
     }
 
@@ -197,7 +199,7 @@ export const revenueAnalyticsService = {
         ORDER BY redemptions DESC
       `;
       const header = 'ID,Business Name,City,Status,Date,Offers,Redemptions\n';
-      const rows = data.map(r => `${r.id},${csvSafe(r.business_name).replace(/,/g,'')},${r.city},${r.status},${r.date},${r.offers},${r.redemptions}`).join('\n');
+      const rows = data.map(r => `${csvSafe(r.id)},${csvSafe(r.business_name).replace(/,/g,'')},${csvSafe(r.city).replace(/,/g,'')},${csvSafe(r.status)},${r.date},${r.offers},${r.redemptions}`).join('\n');
       return header + rows;
     }
 

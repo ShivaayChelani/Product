@@ -348,7 +348,7 @@ export const authApi = {
     return res.data;
   },
 
-  async deleteAccount(input: { password: string; confirmDeletion: true; reason?: string; otp?: string }) {
+  async deleteAccount(input: { password?: string; confirmDeletion: true; reason?: string; otp?: string }) {
     const res = await apiClient.delete<any>('/auth/account', input);
     await apiClient.setToken(null);
     await apiClient.setRefreshToken(null);
@@ -407,6 +407,7 @@ export interface ResetPasswordInput {
 }
 
 export interface AccountDeletionInfo {
+  hasPassword?: boolean;
   palPoints: number;
   pendingRedemptions: number;
   vendor: { id: string; status: string; businessName: string } | null;

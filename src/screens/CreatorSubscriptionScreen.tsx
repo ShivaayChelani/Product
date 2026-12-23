@@ -6,6 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { monetizationApi } from '../services/api/monetization';
+import { ensurePlatformCheckoutAllowed } from '../services/iapBilling';
 import { useEntitlements } from '../context/EntitlementContext';
 import { useUserContext } from '../context/UserContext';
 import { useBottomSafePadding } from '../design/responsive';
@@ -92,6 +93,11 @@ export default function CreatorSubscriptionScreen({ onBack }: { onBack?: () => v
 
   const checkout = async (plan: SubscriptionPlanClient, period: string) => {
     if (busy) return;
+    const allowed = await ensurePlatformCheckoutAllowed({
+      audience: 'CREATOR',
+      onRefreshEntitlements: refreshEntitlements,
+    });
+    if (!allowed) return;
     setBusy(true);
     try {
       const order = await monetizationApi.createRazorpayOrder(plan.id, period as any);

@@ -52,15 +52,15 @@ export const socialApi = {
   },
 
   async getCreatorProfile(username: string) {
-    return apiClient.get<CreatorProfile>(`/social/creators/${username}`);
+    return apiClient.get<CreatorProfile>(`/social/creators/${encodeURIComponent(username)}`);
   },
 
   async followCreator(creatorProfileId: string) {
-    return apiClient.post<any>(`/social/creators/${creatorProfileId}/follow`);
+    return apiClient.post<any>(`/social/creators/${encodeURIComponent(creatorProfileId)}/follow`);
   },
 
   async unfollowCreator(creatorProfileId: string) {
-    return apiClient.delete<any>(`/social/creators/${creatorProfileId}/follow`);
+    return apiClient.delete<any>(`/social/creators/${encodeURIComponent(creatorProfileId)}/follow`);
   },
 
   async createReel(data: {
@@ -96,54 +96,54 @@ export const socialApi = {
   },
 
   async getReelById(reelId: string) {
-    return apiClient.get<Reel>(`/social/reels/${reelId}`);
+    return apiClient.get<Reel>(`/social/reels/${encodeURIComponent(reelId)}`);
   },
 
   async likeReel(reelId: string) {
-    return apiClient.post<any>(`/social/reels/${reelId}/like`);
+    return apiClient.post<any>(`/social/reels/${encodeURIComponent(reelId)}/like`);
   },
 
   async unlikeReel(reelId: string) {
-    return apiClient.delete<any>(`/social/reels/${reelId}/like`);
+    return apiClient.delete<any>(`/social/reels/${encodeURIComponent(reelId)}/like`);
   },
 
   async saveReel(reelId: string) {
-    return apiClient.post<any>(`/social/reels/${reelId}/save`);
+    return apiClient.post<any>(`/social/reels/${encodeURIComponent(reelId)}/save`);
   },
 
   async unsaveReel(reelId: string) {
-    return apiClient.delete<any>(`/social/reels/${reelId}/save`);
+    return apiClient.delete<any>(`/social/reels/${encodeURIComponent(reelId)}/save`);
   },
 
   async addComment(reelId: string, text: string) {
-    return apiClient.post<ReelComment>(`/social/reels/${reelId}/comments`, { text });
+    return apiClient.post<ReelComment>(`/social/reels/${encodeURIComponent(reelId)}/comments`, { text });
   },
 
   async getComments(reelId: string) {
-    return apiClient.get<ReelComment[]>(`/social/reels/${reelId}/comments`);
+    return apiClient.get<ReelComment[]>(`/social/reels/${encodeURIComponent(reelId)}/comments`);
   },
 
   async reportReel(reelId: string, reason: string) {
-    return apiClient.post<any>(`/social/reels/${reelId}/report`, { reason });
+    return apiClient.post<any>(`/social/reels/${encodeURIComponent(reelId)}/report`, { reason });
   },
 
   async incrementViews(reelId: string) {
-    return apiClient.patch<{ id: string; views: number }>(`/social/reels/${reelId}/views`);
+    return apiClient.patch<{ id: string; views: number }>(`/social/reels/${encodeURIComponent(reelId)}/views`);
   },
 
   async incrementShares(reelId: string) {
-    return apiClient.patch<{ id: string; shares: number }>(`/social/reels/${reelId}/shares`, {});
+    return apiClient.patch<{ id: string; shares: number }>(`/social/reels/${encodeURIComponent(reelId)}/shares`, {});
   },
 
   async updateReel(
     reelId: string,
     data: { title?: string; description?: string; thumbnail?: string; videoUrl?: string; placeId?: string | null; vendorId?: string | null; tags?: string[] }
   ) {
-    return apiClient.patch<Reel>(`/social/reels/${reelId}`, data);
+    return apiClient.patch<Reel>(`/social/reels/${encodeURIComponent(reelId)}`, data);
   },
 
   async deleteReel(reelId: string) {
-    return apiClient.delete<void>(`/social/reels/${reelId}`);
+    return apiClient.delete<void>(`/social/reels/${encodeURIComponent(reelId)}`);
   },
 
   async getAdminReels(params: { page?: number; limit?: number; q?: string } = {}) {
@@ -157,10 +157,10 @@ export const socialApi = {
   },
 
   async adminDeleteReel(reelId: string) {
-    return apiClient.delete<void>(`/social/admin/reels/${reelId}`);
+    return apiClient.delete<void>(`/social/admin/reels/${encodeURIComponent(reelId)}`);
   },
 
   async adminToggleFeatureReel(reelId: string) {
-    return apiClient.patch<any>(`/social/admin/reels/${reelId}/feature`, {});
+    return apiClient.patch<any>(`/social/admin/reels/${encodeURIComponent(reelId)}/feature`, {});
   },
 };

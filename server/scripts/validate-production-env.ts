@@ -90,21 +90,34 @@ function validate(): Finding[] {
     }
   }
 
-  // ── Strongly recommended for closed beta ──
+  // ── Transactional Email (Brevo HTTPS API preferred on Render; SMTP optional fallback) ──
+  const brevoApiOk = isSet('BREVO_API_KEY');
   const smtpOk = isSet('SMTP_HOST') && isSet('SMTP_USER') && isSet('SMTP_PASS');
-  if (!smtpOk) {
+  if (!brevoApiOk && !smtpOk) {
     push(
       findings,
       'warn',
-      'SMTP_*',
-      'Not configured — forgot-password and account-deletion emails will return 503.',
+      'EMAIL_*',
+      'Neither BREVO_API_KEY nor SMTP_* is configured — verification and password-reset emails will fail.',
     );
-  } else if (profile === 'closed-beta' || isProd) {
-    if (!isSet('SMTP_FROM_EMAIL')) {
-      push(findings, 'info', 'SMTP_FROM_EMAIL', 'Unset — defaults to rahul@palsafar.in in code.');
+  } else {
+    if (brevoApiOk) {
+      if (!isSet('BREVO_EMAIL_VERIFICATION_TEMPLATE_ID') || !isSet('BREVO_PASSWORD_RESET_TEMPLATE_ID')) {
+        push(
+          findings,
+          'warn',
+          'BREVO_*_TEMPLATE_ID',
+          'BREVO_API_KEY is active but BREVO_EMAIL_VERIFICATION_TEMPLATE_ID / BREVO_PASSWORD_RESET_TEMPLATE_ID are unset.',
+        );
+      }
     }
-    if (!isSet('SMTP_FROM_NAME')) {
-      push(findings, 'info', 'SMTP_FROM_NAME', 'Unset — defaults to PalSafar in code.');
+    if (profile === 'closed-beta' || isProd) {
+      if (!isSet('SMTP_FROM_EMAIL')) {
+        push(findings, 'info', 'SMTP_FROM_EMAIL', 'Unset — defaults to rahul@palsafar.in in code.');
+      }
+      if (!isSet('SMTP_FROM_NAME')) {
+        push(findings, 'info', 'SMTP_FROM_NAME', 'Unset — defaults to PalSafar in code.');
+      }
     }
   }
 

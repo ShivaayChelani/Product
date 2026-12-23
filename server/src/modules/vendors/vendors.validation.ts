@@ -61,7 +61,6 @@ export const updateVendorSchema = z.object({
   images: z.array(z.string().url()).max(20).optional(),
   gstNumber: z.string().max(50).optional().nullable(),
   documents: z.array(z.string().url()).max(20).optional(),
-  linkedSpotIds: z.array(z.string()).optional(),
   services: z.any().optional(),
   showOnMap: z.boolean().optional(),
   showContact: z.boolean().optional(),

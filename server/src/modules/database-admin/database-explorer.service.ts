@@ -114,7 +114,16 @@ const SENSITIVE_PATTERNS = [
   /token/i,
   /secret/i,
   /key/i,
-  /credential/i
+  /credential/i,
+  /vendorcode/i,
+  /^email$/i,
+  /phone/i,
+  /gstnumber/i,
+  /owneridnumber/i,
+  /businessproofnumber/i,
+  /governmentid/i,
+  /rawpayload/i,
+  /providersignature/i,
 ];
 
 function isSensitive(key: string): boolean {
@@ -213,7 +222,7 @@ export const databaseExplorerService = {
       // Find text columns from schema to build a safe search query
       const columns = await this.getTableSchema(tableName);
       const textColumns = columns.columns
-        .filter(c => c.type === 'text' || c.type === 'character varying' || c.type === 'uuid')
+        .filter(c => (c.type === 'text' || c.type === 'character varying' || c.type === 'uuid') && !isSensitive(c.name))
         .map(c => c.name);
 
       if (textColumns.length > 0) {

@@ -10,6 +10,9 @@ on:
     paths:
       - 'server/**'
 
+permissions:
+  contents: read
+
 jobs:
   canonical-quality:
     runs-on: ubuntu-latest

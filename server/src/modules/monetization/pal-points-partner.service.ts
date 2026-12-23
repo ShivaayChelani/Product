@@ -198,7 +198,7 @@ export const palPointsPartnerService = {
       include: {
         partner: {
           include: {
-            vendor: { select: { id: true, businessName: true, city: true, imageUrl: true, vendorCode: true } },
+            vendor: { select: { id: true, businessName: true, city: true, imageUrl: true } },
           },
         },
       },
@@ -251,6 +251,9 @@ export const palPointsPartnerService = {
       const vendor = offer.partner.vendor;
       if (!vendor || vendor.status !== 'APPROVED' || vendor.suspendedAt) {
         throw new ApiError(400, 'Vendor is not eligible for redemptions.');
+      }
+      if (vendor.userId === userId) {
+        throw new ApiError(400, 'You cannot redeem your own partner offers.');
       }
       if (!vendor.vendorCode || normalizeVendorCode(vendor.vendorCode) !== normalizedCode) {
         throw new ApiError(403, 'Invalid vendor code.');

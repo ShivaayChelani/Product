@@ -1,9 +1,27 @@
 import type { Column } from "@/components/DataTable";
 
-export function escapeCsvCell(value: unknown): string {
+export function escapeHtml(value: unknown): string {
   const str = value == null ? "" : String(value);
-  if (/[",\n]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function sanitizeCsvCellValue(value: unknown): string {
+  const str = value == null ? "" : String(value);
+  if (/^[=+\t\r@]|^-(?![0-9]+(?:\.[0-9]+)?$)/.test(str)) {
+    return `'${str}`;
+  }
   return str;
+}
+
+export function escapeCsvCell(value: unknown): string {
+  const safe = sanitizeCsvCellValue(value);
+  if (/[",\n\r]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
+  return safe;
 }
 
 export function rowsToCsv<T extends Record<string, unknown>>(
@@ -64,10 +82,11 @@ export function exportTableData<T extends Record<string, unknown>>(
 }
 
 export function printReport(title: string, contentHtml: string) {
+  const safeTitle = escapeHtml(title);
   const win = window.open("", "_blank");
   if (!win) return;
   win.document.write(`<!DOCTYPE html>
-<html><head><title>${title}</title>
+<html><head><title>${safeTitle}</title>
 <style>
   body { font-family: system-ui, sans-serif; padding: 24px; color: #111; }
   h1 { font-size: 18px; margin-bottom: 8px; }
@@ -76,8 +95,8 @@ export function printReport(title: string, contentHtml: string) {
   th { background: #f5f5f5; }
   @media print { body { padding: 0; } }
 </style></head><body>
-<h1>${title}</h1>
-<p>Generated ${new Date().toLocaleString()}</p>
+<h1>${safeTitle}</h1>
+<p>Generated ${escapeHtml(new Date().toLocaleString())}</p>
 ${contentHtml}
 <script>window.onload=function(){window.print();}</script>
 </body></html>`);
@@ -87,12 +106,12 @@ ${contentHtml}
 export function jsonRowsToHtmlTable(rows: Record<string, unknown>[]): string {
   if (!rows.length) return "<p>No data</p>";
   const keys = Object.keys(rows[0]).slice(0, 12);
-  const header = keys.map((k) => `<th>${escapeCsvCell(k)}</th>`).join("");
+  const header = keys.map((k) => `<th>${escapeHtml(k)}</th>`).join("");
   const body = rows
     .slice(0, 500)
     .map(
       (row) =>
-        `<tr>${keys.map((k) => `<td>${escapeCsvCell(row[k])}</td>`).join("")}</tr>`,
+        `<tr>${keys.map((k) => `<td>${escapeHtml(row[k])}</td>`).join("")}</tr>`,
     )
     .join("");
   return `<table><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;

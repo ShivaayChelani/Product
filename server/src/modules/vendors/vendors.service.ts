@@ -434,7 +434,6 @@ export const vendorsService = {
       'images',
       'gstNumber',
       'documents',
-      'linkedSpotIds',
       'services',
       'showOnMap',
       'showContact',

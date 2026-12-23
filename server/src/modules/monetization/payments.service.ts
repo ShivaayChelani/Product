@@ -145,6 +145,7 @@ export const paymentsService = {
           provider: PaymentProvider.RAZORPAY,
           amountPaise: 0,
           currency: price.currency || 'INR',
+          tx,
         });
 
         txRecord = await tx.paymentTransaction.create({
@@ -175,10 +176,17 @@ export const paymentsService = {
             },
           });
 
-          await tx.coupon.update({
-            where: { id: couponId },
+          const couponRow = await tx.coupon.findUnique({ where: { id: couponId }, select: { usageLimit: true } });
+          const incremented = await tx.coupon.updateMany({
+            where: {
+              id: couponId,
+              ...(couponRow?.usageLimit != null ? { usedCount: { lt: couponRow.usageLimit } } : {}),
+            },
             data: { usedCount: { increment: 1 } },
           });
+          if (incremented.count === 0) {
+            throw new ApiError(400, 'Coupon usage limit reached');
+          }
         }
       }, { timeout: 15000 });
 
@@ -461,10 +469,16 @@ export const paymentsService = {
             orderRef: transaction.id,
           },
         });
-        await tx.coupon.update({
-          where: { id: coupon.id },
+        const incremented = await tx.coupon.updateMany({
+          where: {
+            id: coupon.id,
+            ...(coupon.usageLimit != null ? { usedCount: { lt: coupon.usageLimit } } : {}),
+          },
           data: { usedCount: { increment: 1 } },
         });
+        if (incremented.count === 0) {
+          throw new ApiError(400, 'Coupon usage limit reached');
+        }
       }
     }
 
@@ -500,19 +514,26 @@ export const paymentsService = {
     currency?: string;
     daysOverride?: number;
     preserveAtLeastUntil?: Date | null;
+    expiresAtOverride?: Date | null;
     autoRenew?: boolean;
     skipActivationAudit?: boolean;
     actorId?: string;
     metadata?: Prisma.InputJsonValue;
+    tx?: Prisma.TransactionClient;
   }) {
+    const db = params.tx ?? prisma;
     const plan = await plansService.getById(params.planId);
     const start = new Date();
     const days = params.daysOverride ?? periodDays(params.period);
-    const end = resolveGrantPeriodEnd(start, days, params.preserveAtLeastUntil ?? null);
+    const computedEnd = resolveGrantPeriodEnd(start, days, params.preserveAtLeastUntil ?? null);
+    const end =
+      params.expiresAtOverride && params.expiresAtOverride.getTime() > start.getTime()
+        ? params.expiresAtOverride
+        : computedEnd;
     const graceEndsAt = new Date(end.getTime() + plan.gracePeriodDays * 24 * 60 * 60 * 1000);
 
     // End prior live subscription for same audience
-    await prisma.userSubscription.updateMany({
+    await db.userSubscription.updateMany({
       where: {
         userId: params.userId,
         audience: params.audience,
@@ -521,7 +542,7 @@ export const paymentsService = {
       data: { status: SubscriptionStatus.CANCELLED, cancelledAt: start },
     });
 
-    const subscription = await prisma.userSubscription.create({
+    const subscription = await db.userSubscription.create({
       data: {
         userId: params.userId,
         planId: params.planId,
@@ -540,7 +561,7 @@ export const paymentsService = {
     });
 
     if (params.audience === PlanAudience.VENDOR) {
-      await prisma.vendor.updateMany({
+      await db.vendor.updateMany({
         where: { userId: params.userId },
         data: {
           subscriptionStatus: VendorSubscriptionStatus.ACTIVE,
@@ -552,7 +573,7 @@ export const paymentsService = {
 
     if (params.audience === PlanAudience.CREATOR) {
       const features = (plan.features as Record<string, unknown>) || {};
-      await prisma.creatorProfile.updateMany({
+      await db.creatorProfile.updateMany({
         where: { userId: params.userId },
         data: {
           membershipPlanId: plan.id,

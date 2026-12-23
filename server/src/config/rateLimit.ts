@@ -157,9 +157,10 @@ export const loginLimiter = createLimiter({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => {
+    const ip = rateLimitClientIp(req);
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (email) return `login:${email}`;
-    return `ip:${rateLimitClientIp(req)}`;
+    if (email) return `login:${ip}:${email}`;
+    return `ip:${ip}`;
   },
   message: { success: false, data: null, message: 'Too many login attempts. Please try again in 15 minutes.' },
 });
@@ -396,9 +397,10 @@ export const otpVerifyLimiter = createLimiter({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => {
+    const ip = rateLimitClientIp(req);
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (email) return `otp-verify:${email}`;
-    return `ip:${rateLimitClientIp(req)}`;
+    if (email) return `otp-verify:${ip}:${email}`;
+    return `ip:${ip}`;
   },
   message: { success: false, data: null, message: 'Too many verification attempts. Please try again later.' },
 });

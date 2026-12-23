@@ -8,7 +8,9 @@ const COARSE_LOCATION = 'android.permission.ACCESS_COARSE_LOCATION' as const;
 
 /** TEMPORARY RMX3511 GPS investigation — never logs lat/lng. Filter logcat: PalSafarGPS */
 function logGps(event: string, extra: Record<string, unknown> = {}) {
-  console.warn(`[PalSafarGPS] ${event}`, extra);
+  if (__DEV__) {
+    console.warn(`[PalSafarGPS] ${event}`, extra);
+  }
 }
 
 async function androidPermissionState(): Promise<{ fine: boolean; coarse: boolean }> {
@@ -436,13 +438,35 @@ export function LocationProvider({ children }: { children: ReactNode }) {
 
   const effectivePosition = devMockPosition ?? position;
 
+  const contextValue = React.useMemo(
+    () => ({
+      position,
+      devMockPosition,
+      effectivePosition,
+      hasPermission,
+      gpsEnabled,
+      isTracking,
+      setPosition,
+      setDevMockPosition,
+      requestPermission,
+      requestFreshPosition,
+      openLocationSettings,
+    }),
+    [
+      position,
+      devMockPosition,
+      effectivePosition,
+      hasPermission,
+      gpsEnabled,
+      isTracking,
+      requestPermission,
+      requestFreshPosition,
+      openLocationSettings,
+    ],
+  );
+
   return (
-    <LocationContext.Provider value={{
-      position, devMockPosition, effectivePosition,
-      hasPermission, gpsEnabled, isTracking,
-      setPosition, setDevMockPosition,
-      requestPermission, requestFreshPosition, openLocationSettings,
-    }}>
+    <LocationContext.Provider value={contextValue}>
       {children}
     </LocationContext.Provider>
   );

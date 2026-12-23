@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomSafePadding } from '../design/responsive';
 import { WebView } from 'react-native-webview';
@@ -45,11 +45,20 @@ export default function RazorpayCheckoutScreen({
   const [failMessage, setFailMessage] = useState<string | null>(null);
   const handled = useRef(false);
 
+function safeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
   const html = useMemo(() => {
-    const amount = amountPaise ?? 0;
-    const name = (planName || 'PalSafar Subscription').replace(/'/g, "\\'");
-    const email = (prefillEmail || '').replace(/'/g, "\\'");
-    const displayName = (prefillName || '').replace(/'/g, "\\'");
+    const amount = Number.isFinite(amountPaise) && Number(amountPaise) > 0 ? Math.round(Number(amountPaise)) : 0;
+    const name = planName || 'PalSafar Subscription';
+    const email = prefillEmail || '';
+    const displayName = prefillName || '';
     return `<!DOCTYPE html><html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
@@ -57,13 +66,13 @@ export default function RazorpayCheckoutScreen({
 <p id="status" style="color:#000000;font-weight:700">Opening secure checkout…</p>
 <script>
 var options = {
-  key: ${JSON.stringify(keyId)},
+  key: ${safeInlineJson(keyId)},
   amount: ${amount},
-  currency: ${JSON.stringify(currency)},
+  currency: ${safeInlineJson(currency)},
   name: 'PalSafar',
-  description: ${JSON.stringify(name)},
-  order_id: ${JSON.stringify(orderId)},
-  prefill: { email: ${JSON.stringify(email)}, name: ${JSON.stringify(displayName)} },
+  description: ${safeInlineJson(name)},
+  order_id: ${safeInlineJson(orderId)},
+  prefill: ${safeInlineJson({ email, name: displayName })},
   theme: { color: '#111111' },
   handler: function (response) {
     window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'success', response: response }));
@@ -133,6 +142,29 @@ rzp.open();
     }
   };
 
+  if (Platform.OS === 'ios') {
+    return (
+      <View style={[styles.safe, { paddingBottom: contentPadBottom }]}>
+        <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) }]}>
+          <TouchableOpacity onPress={onBack} style={styles.back}>
+            <Icon name="close" size={22} color="#000000" />
+          </TouchableOpacity>
+          <Text style={styles.title}>In-App Purchase Required</Text>
+          <View style={{ width: 40 }} />
+        </View>
+        <View style={styles.center}>
+          <Icon name="card-outline" size={40} color="#111111" />
+          <Text style={[styles.hint, { textAlign: 'center', paddingHorizontal: 24 }]}>
+            External web checkout is disabled on iOS. Digital subscriptions require Apple In-App Purchase.
+          </Text>
+          <TouchableOpacity onPress={onBack} style={[styles.back, { width: 'auto', paddingHorizontal: 20 }]}>
+            <Text style={styles.title}>Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.safe, { paddingBottom: contentPadBottom }]}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) }]}>
@@ -161,11 +193,14 @@ rzp.open();
         </View>
       ) : (
         <WebView
-          originWhitelist={['*']}
+          originWhitelist={['https://checkout.razorpay.com', 'https://api.razorpay.com', 'about:blank']}
           source={{ html }}
           onMessage={onMessage}
           javaScriptEnabled
           domStorageEnabled
+          allowFileAccess={false}
+          allowUniversalAccessFromFileURLs={false}
+          mixedContentMode="never"
           startInLoadingState
         />
       )}

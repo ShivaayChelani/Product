@@ -107,6 +107,8 @@ class ApiClient {
   private token: string | null = null;
   private refreshToken: string | null = null;
   private refreshPromise: Promise<boolean> | null = null;
+  private refreshClearOnFailure = true;
+  private authEpoch = 0;
   private authExpiredHandler: AuthExpiredHandler | null = null;
 
   onAuthExpired(handler: AuthExpiredHandler | null) {
@@ -128,20 +130,21 @@ class ApiClient {
     } catch (err) {
     }
 
-    // Wake Render cold starts before the rest of the app hits timed-out endpoints.
-    await this.warmUp().catch(() => {});
+    // Wake Render cold starts in the background without stalling splash/restore offline.
+    void this.warmUp();
   }
 
   /** Best-effort ping so the first user-facing request is less likely to abort. */
   async warmUp(): Promise<void> {
     try {
-      await this.get(API_CONFIG.endpoints.health);
+      await this.request('GET', API_CONFIG.endpoints.health, undefined, false, true, 4000);
     } catch {
       // Ignore — subsequent calls still run with extended timeouts.
     }
   }
 
   async destroy() {
+    this.authEpoch += 1;
     this.token = null;
     this.refreshToken = null;
     await SafeEncryptedStorage.removeItem(TOKEN_KEY);
@@ -207,38 +210,30 @@ class ApiClient {
 
   /**
    * Force refresh so JWT roles match current DB assignments (e.g. after approval).
-   * Does not destroy the session on failure (unlike 401 retry path).
+   * Shares the in-flight refresh promise to avoid refresh-token rotation races,
+   * and preserves the persisted session on transient network/server failures.
    */
   async forceRefreshAccessToken(): Promise<boolean> {
-    const refreshToken = await this.getRefreshToken();
-    if (!refreshToken) return false;
-    try {
-      const refreshRes = await this.request<{ accessToken: string; refreshToken?: string }>(
-        'POST',
-        '/auth/refresh',
-        { refreshToken },
-        false,
-        true,
-      );
-      if (refreshRes?.success && refreshRes.data?.accessToken) {
-        await this.setToken(refreshRes.data.accessToken);
-        if (refreshRes.data.refreshToken) {
-          await this.setRefreshToken(refreshRes.data.refreshToken);
-        }
-        return true;
-      }
-    } catch (err) {
-    }
-    return false;
+    return this.tryRefresh({ clearOnFailure: false });
   }
 
-  private async tryRefresh(): Promise<boolean> {
+  private async tryRefresh(options?: { clearOnFailure?: boolean }): Promise<boolean> {
+    const clearOnFailure = options?.clearOnFailure ?? true;
+    if (clearOnFailure) {
+      this.refreshClearOnFailure = true;
+    }
     if (this.refreshPromise) return this.refreshPromise;
+
+    this.refreshClearOnFailure = clearOnFailure;
+    const startEpoch = this.authEpoch;
 
     this.refreshPromise = (async () => {
       const refreshToken = await this.getRefreshToken();
-      if (!refreshToken) {
-        await this.destroy();
+      if (!refreshToken || startEpoch !== this.authEpoch) {
+        if (this.refreshClearOnFailure && startEpoch === this.authEpoch) {
+          await this.destroy();
+          this.notifyAuthExpired();
+        }
         return false;
       }
       try {
@@ -249,6 +244,9 @@ class ApiClient {
           false,
           true,
         );
+        if (startEpoch !== this.authEpoch) {
+          return false;
+        }
         if (refreshRes?.success && refreshRes.data?.accessToken) {
           await this.setToken(refreshRes.data.accessToken);
           if (refreshRes.data.refreshToken) {
@@ -256,20 +254,27 @@ class ApiClient {
           }
           return true;
         }
-      } catch (err) {
-        await this.destroy();
-        this.notifyAuthExpired();
+        if (this.refreshClearOnFailure && startEpoch === this.authEpoch) {
+          await this.destroy();
+          this.notifyAuthExpired();
+        }
+        return false;
+      } catch (err: any) {
+        const status = err?.status;
+        const isDefinitiveAuthRejection = status === 401 || status === 403 || status === 406;
+        if (isDefinitiveAuthRejection && this.refreshClearOnFailure && startEpoch === this.authEpoch) {
+          await this.destroy();
+          this.notifyAuthExpired();
+        }
         return false;
       }
-      // Soft failure (invalid payload) — clear local session so stale tokens are not reused.
-      await this.destroy();
-      return false;
     })();
 
     try {
       return await this.refreshPromise;
     } finally {
       this.refreshPromise = null;
+      this.refreshClearOnFailure = true;
     }
   }
 
@@ -279,6 +284,7 @@ class ApiClient {
     body?: any,
     isFormData = false,
     isRetry = false,
+    timeoutOverrideMs?: number,
   ): Promise<StandardApiResponse<T>> {
     const url = `${API_CONFIG.baseUrl}${path}`;
     const headers: Record<string, string> = {};
@@ -297,7 +303,8 @@ class ApiClient {
     // Render free tier can take >60s to wake; give map/bootstrap reads the same budget as login.
     // Auth-email endpoints (forgot-password / verify-reset-otp / reset-password) must also survive a
     // cold start plus actual email delivery — 60s caused false aborts on the reset flow.
-    const timeoutMs = basePath === API_CONFIG.endpoints.auth.login
+    const timeoutMs = timeoutOverrideMs ?? (
+      basePath === API_CONFIG.endpoints.auth.login
       || basePath === API_CONFIG.endpoints.auth.register
       || basePath === API_CONFIG.endpoints.auth.verifyRegisterEmail
       || basePath === API_CONFIG.endpoints.auth.resendRegisterOtp
@@ -314,7 +321,8 @@ class ApiClient {
       || basePath === '/creator/reels'
       || (path.includes('/trips/') && path.endsWith('/generate'))
       ? 120_000
-      : API_CONFIG.timeout;
+      : API_CONFIG.timeout
+    );
     const startedAt = Date.now();
 
     const perform = async () => {
@@ -373,17 +381,30 @@ class ApiClient {
           return this.request<T>(method, path, body, isFormData, true);
         }
 
-        if (response.status === 401 && !isRetry && !path.includes('/auth/refresh') && !path.includes('/auth/login') && !path.includes('/auth/register') && !path.includes('/auth/google') && !path.includes('/auth/apple')) {
+        if (
+          response.status === 401
+          && !isRetry
+          && !path.includes('/auth/refresh')
+          && !path.includes('/auth/login')
+          && !path.includes('/auth/register')
+          && !path.includes('/auth/logout')
+          && !path.includes('/auth/forgot-password')
+          && !path.includes('/auth/verify-reset-otp')
+          && !path.includes('/auth/reset-password')
+          && !path.includes('/auth/verify-register-email')
+          && !path.includes('/auth/resend-register-otp')
+          && !path.includes('/auth/google')
+          && !path.includes('/auth/apple')
+        ) {
           // Guests / anonymous callers hit auth-required endpoints without credentials.
           // Do not treat that as a session expiry — it would kick them to the splash screen.
           const hadAccessToken = Boolean(this.token);
           const hadRefreshToken = Boolean(await this.getRefreshToken());
           if (hadAccessToken || hadRefreshToken) {
-            const refreshed = await this.tryRefresh();
+            const refreshed = await this.tryRefresh({ clearOnFailure: true });
             if (refreshed) {
-              return this.request<T>(method, path, body, isFormData, true);
+              return this.request<T>(method, path, body, isFormData, true, timeoutOverrideMs);
             }
-            this.notifyAuthExpired();
           }
         }
 

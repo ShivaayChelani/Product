@@ -120,6 +120,10 @@ function loginOtpStorageKey(canonicalEmail: string): string {
   return `login-otp:${canonicalEmail}`;
 }
 
+function deletionOtpStorageKey(canonicalEmail: string): string {
+  return `delete-acct:${canonicalEmail}`;
+}
+
 function registerOtpStorageKey(canonicalEmail: string): string {
   return `register-otp:${canonicalEmail}`;
 }
@@ -482,6 +486,11 @@ export const authService = {
       );
     }
 
+    // Pre-flight check BEFORE mutating existing unverified drafts
+    if (process.env.NODE_ENV !== 'test' && !isSmtpConfigured()) {
+      throw new ApiError(503, 'Email verification is unavailable. SMTP is not configured.');
+    }
+
     // Unverified signup in progress — resume instead of "already exists"
     if (existing) {
       const full = await prisma.user.findUnique({
@@ -587,20 +596,24 @@ export const authService = {
     }
 
     if (full.emailVerified) {
-      return createLoginSession(full.id);
-    }
-
-    const storageKey = registerOtpStorageKey(email);
-    const record = await prisma.passwordResetToken.findUnique({ where: { email: storageKey } });
-    const hashedInputToken = crypto.createHash('sha256').update(otp.toUpperCase()).digest('hex');
-    if (!record || record.token !== hashedInputToken || record.expiresAt < new Date()) {
       throw new ApiError(400, 'Invalid or expired verification code.');
     }
 
-    await prisma.$transaction([
-      prisma.user.update({ where: { id: full.id }, data: { emailVerified: true } }),
-      prisma.passwordResetToken.delete({ where: { email: storageKey } }),
-    ]);
+    const storageKey = registerOtpStorageKey(email);
+    const hashedInputToken = crypto.createHash('sha256').update(otp.toUpperCase()).digest('hex');
+
+    const now = new Date();
+    const verified = await prisma.$transaction(async (tx) => {
+      const consumed = await tx.passwordResetToken.deleteMany({
+        where: { email: storageKey, token: hashedInputToken, expiresAt: { gt: now } },
+      });
+      if (consumed.count === 0) return false;
+      await tx.user.update({ where: { id: full.id }, data: { emailVerified: true } });
+      return true;
+    });
+    if (!verified) {
+      throw new ApiError(400, 'Invalid or expired verification code.');
+    }
 
     return createLoginSession(full.id);
   },
@@ -654,7 +667,7 @@ export const authService = {
       try {
         await issueRegisterOtpEmail(user.email);
       } catch (err) {
-        logger.warn({ err, email: user.email }, 'Failed to resend register OTP on unverified login');
+        logger.warn({ err, email: maskEmailForLogging(user.email) }, 'Failed to resend register OTP on unverified login');
       }
       throw new ApiError(
         401,
@@ -671,7 +684,7 @@ export const authService = {
   async requestLoginOtp(email: string) {
     const user = await findUserByEmail(normalizeEmail(email));
     if (!user || !(await userHasAdminDashboardAccess(user.id))) {
-      logger.info({ email }, 'Login OTP requested for non-admin or missing account');
+      logger.info({ email: maskEmailForLogging(email) }, 'Login OTP requested for non-admin or missing account');
       return { success: true };
     }
 
@@ -679,7 +692,7 @@ export const authService = {
 
     if (!isSmtpConfigured()) {
       // Soft-success to avoid revealing whether the admin account exists.
-      logger.error({ email: canonicalEmail }, 'Login OTP requested but SMTP is not configured');
+      logger.error({ email: maskEmailForLogging(canonicalEmail) }, 'Login OTP requested but SMTP is not configured');
       return { success: true };
     }
 
@@ -703,10 +716,10 @@ export const authService = {
     });
     if (!sent) {
       // Soft-success: do not leak account existence via 503.
-      logger.error({ email: canonicalEmail, purpose: 'login_otp' }, 'Login OTP email send failed');
+      logger.error({ email: maskEmailForLogging(canonicalEmail), purpose: 'login_otp' }, 'Login OTP email send failed');
       return { success: true };
     }
-    logger.info({ email: canonicalEmail, purpose: 'login_otp' }, 'Verification code email sent');
+    logger.info({ email: maskEmailForLogging(canonicalEmail), purpose: 'login_otp' }, 'Verification code email sent');
 
     return { success: true };
   },
@@ -714,17 +727,17 @@ export const authService = {
   async loginWithOtp(email: string, otp: string) {
     const normalizedEmail = normalizeEmail(email);
     const user = await findUserByEmail(normalizedEmail);
-    const storageKey = loginOtpStorageKey(user?.email ?? normalizedEmail);
-    const record = await prisma.passwordResetToken.findUnique({ where: { email: storageKey } });
-    const hashedInputToken = crypto.createHash('sha256').update(otp.toUpperCase()).digest('hex');
-    if (!record || record.token !== hashedInputToken || record.expiresAt < new Date()) {
-      throw new ApiError(401, 'Invalid or expired verification code.');
-    }
     if (!user || !(await userHasAdminDashboardAccess(user.id))) {
       throw new ApiError(401, 'Invalid or expired verification code.');
     }
-
-    await prisma.passwordResetToken.delete({ where: { email: storageKey } }).catch(() => {});
+    const storageKey = loginOtpStorageKey(user.email);
+    const hashedInputToken = crypto.createHash('sha256').update(otp.toUpperCase()).digest('hex');
+    const consumed = await prisma.passwordResetToken.deleteMany({
+      where: { email: storageKey, token: hashedInputToken, expiresAt: { gt: new Date() } },
+    });
+    if (consumed.count === 0) {
+      throw new ApiError(401, 'Invalid or expired verification code.');
+    }
 
     return createLoginSession(user.id);
   },
@@ -908,11 +921,12 @@ export const authService = {
 
     const user = await findUserByEmail(email);
     if (!user) {
-      logger.info({ email, purpose }, 'Verification code requested for non-existent email');
+      logger.info({ email: maskEmailForLogging(email), purpose }, 'Verification code requested for non-existent email');
       return { success: true };
     }
 
     const canonicalEmail = user.email;
+    const storageKey = purpose === 'account_deletion' ? deletionOtpStorageKey(canonicalEmail) : canonicalEmail;
 
     if (!isSmtpConfigured()) {
       logger.error(
@@ -926,15 +940,15 @@ export const authService = {
       return { success: true };
     }
 
-    // ~48 bits of entropy, typeable 8-char code (Crockford alphabet, no ambiguous chars)
+    // 40 bits of entropy, typeable 8-char code (32-char Crockford alphabet)
     const code = generateVerificationCode();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
     const hashedToken = crypto.createHash('sha256').update(code).digest('hex');
 
     await prisma.passwordResetToken.upsert({
-      where: { email: canonicalEmail },
+      where: { email: storageKey },
       update: { token: hashedToken, expiresAt },
-      create: { email: canonicalEmail, token: hashedToken, expiresAt },
+      create: { email: storageKey, token: hashedToken, expiresAt },
     });
 
     const mail = buildVerificationEmail(code, purpose);
@@ -956,11 +970,11 @@ export const authService = {
     } else {
       const sent = await sendTransactionalEmail(input);
       if (!sent) {
-        logger.error({ email: canonicalEmail, purpose }, 'Verification email send failed — check Render logs for SMTP errors');
+        logger.error({ email: maskEmailForLogging(canonicalEmail), purpose }, 'Verification email send failed — check Render logs for SMTP errors');
         // Soft-success for public forgot-password (anti-enumeration).
         return { success: true };
       }
-      logger.info({ email: canonicalEmail, purpose }, 'Verification code email sent');
+      logger.info({ email: maskEmailForLogging(canonicalEmail), purpose }, 'Verification code email sent');
     }
 
     return { success: true };
@@ -1015,6 +1029,7 @@ export const authService = {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
+        password: true,
         permission: true,
         wallet: { select: { palPoints: true } },
         vendor: { select: { id: true, status: true, businessName: true } },
@@ -1031,6 +1046,7 @@ export const authService = {
     const isAdmin = await userHasAdminDashboardAccess(userId);
 
     return {
+      hasPassword: Boolean(user.password),
       palPoints: user.wallet?.palPoints ?? 0,
       pendingRedemptions: user._count.redemptions,
       vendor: user.vendor
@@ -1079,10 +1095,22 @@ export const authService = {
   },
 
   async verifyDeletionOtp(email: string, otp: string) {
-    return this.verifyResetOtp(email, otp);
+    const storageKey = deletionOtpStorageKey(normalizeEmail(email));
+    const hashedInputToken = crypto.createHash('sha256').update(otp.trim().toUpperCase()).digest('hex');
+    const consumed = await prisma.passwordResetToken.deleteMany({
+      where: {
+        email: storageKey,
+        token: hashedInputToken,
+        expiresAt: { gt: new Date() },
+      },
+    });
+    if (consumed.count === 0) {
+      throw new ApiError(400, 'Invalid or expired verification code.');
+    }
+    return { valid: true };
   },
 
-  async deleteAccount(userId: string, password: string, confirmDeletion: boolean, otp?: string) {
+  async deleteAccount(userId: string, password: string | undefined, confirmDeletion: boolean, otp?: string) {
     if (!confirmDeletion) {
       throw new ApiError(400, 'Account deletion must be explicitly confirmed.');
     }
@@ -1105,12 +1133,25 @@ export const authService = {
       throw new ApiError(403, 'Admin accounts cannot be deleted from the app.');
     }
 
-    const valid = user.password ? await bcrypt.compare(password, user.password) : false;
-    if (!valid) throw new ApiError(400, 'Password is incorrect.');
+    const trimmedPassword = password?.trim() || '';
+    const trimmedOtp = otp?.trim() || '';
 
-    if (otp) {
-      await this.verifyDeletionOtp(user.email, otp);
-      await prisma.passwordResetToken.delete({ where: { email: user.email } }).catch(() => {});
+    if (user.password) {
+      if (trimmedPassword) {
+        const valid = await bcrypt.compare(trimmedPassword, user.password);
+        if (!valid) throw new ApiError(400, 'Password is incorrect.');
+      } else if (!trimmedOtp) {
+        throw new ApiError(400, 'Password or email verification code is required.');
+      }
+      if (trimmedOtp) {
+        await this.verifyDeletionOtp(user.email, trimmedOtp);
+      }
+    } else {
+      // Social / passwordless user: require verified email deletion OTP
+      if (!trimmedOtp) {
+        throw new ApiError(400, 'Email verification code is required for passwordless accounts.');
+      }
+      await this.verifyDeletionOtp(user.email, trimmedOtp);
     }
 
     const forfeitedPalPoints = user.wallet?.palPoints ?? 0;

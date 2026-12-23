@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import * as XLSX from 'xlsx';
+import writeXlsxFile from 'write-excel-file/node';
 import {
   REQUIRED_HEADERS,
   buildImportPreview,
@@ -25,11 +25,9 @@ function makeRows(headers: string[], data: Array<RowLike>): Array<Array<unknown>
   return [headers, ...data.map((r) => r.map((c) => c ?? ''))];
 }
 
-function workbookBufferFromAOA(data: Array<Array<string | null>>): Buffer {
-  const worksheet = XLSX.utils.aoa_to_sheet(data.map((r) => r.map((c) => c ?? '')));
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Riddles');
-  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+async function workbookBufferFromAOA(data: Array<Array<string | null>>): Promise<Buffer> {
+  const sheetData = data.map((row) => row.map((cell) => ({ value: cell ?? '' })));
+  return writeXlsxFile(sheetData, { sheet: 'Riddles' }).toBuffer();
 }
 
 describe('normalizeHeader', () => {
@@ -477,8 +475,8 @@ describe('duplicate detection', () => {
 });
 
 describe('real Excel file import', () => {
-  it('successfully previews a grouped-city workbook with leading-space headers', () => {
-    const buffer = workbookBufferFromAOA([
+  it('successfully previews a grouped-city workbook with leading-space headers', async () => {
+    const buffer = await workbookBufferFromAOA([
       ['City name', ' Riddle in English', 'Answer in English', 'Riddle in Hindi', 'Answer in Hindi'],
       ['Alipurduar', 'R1', 'A1', 'H1', 'AH1'],
       ['', 'R2', 'A2', 'H2', 'AH2'],
@@ -486,7 +484,7 @@ describe('real Excel file import', () => {
       ['Cooch Behar', 'R4', 'A4', 'H4', 'AH4'],
       ['', 'R5', 'A5', 'H5', 'AH5'],
     ]);
-    const preview = validateTreasureHuntExcelFile(buffer);
+    const preview = await validateTreasureHuntExcelFile(buffer);
     expect(preview.summary).toEqual({ total: 5, valid: 5, invalid: 0, citiesCount: 2 });
     expect(preview.data.map((r) => r.city)).toEqual([
       'Alipurduar',
@@ -499,18 +497,18 @@ describe('real Excel file import', () => {
     expect(preview.data.every((r) => r.status === 'VALID')).toBe(true);
   });
 
-  it('rejects a header-only workbook as an empty sheet', () => {
-    const buffer = workbookBufferFromAOA([[...H]]);
-    expect(() => validateTreasureHuntExcelFile(buffer)).toThrow(
+  it('rejects a header-only workbook as an empty sheet', async () => {
+    const buffer = await workbookBufferFromAOA([[...H]]);
+    await expect(validateTreasureHuntExcelFile(buffer)).rejects.toThrow(
       /The selected Excel sheet is empty/,
     );
   });
 
-  it('rejects a garbage/non-Excel stream', () => {
-    expect(() =>
+  it('rejects a garbage/non-Excel stream', async () => {
+    await expect(
       validateTreasureHuntExcelFile(
         Buffer.from('this is definitely not an excel file, just plain text bytes'),
       ),
-    ).toThrow();
+    ).rejects.toThrow();
   });
 });

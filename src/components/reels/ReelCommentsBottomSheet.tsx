@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, FlatList, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { ReelComment } from '../../types';
@@ -23,7 +23,15 @@ export const ReelCommentsBottomSheet: React.FC<ReelCommentsBottomSheetProps> = (
   const [comments, setComments] = useState<ReelComment[]>([]);
   const [loading, setLoading] = useState(false);
   const [text, setText] = useState('');
+  const mountedRef = useRef(true);
   const inputBottomPad = useBottomSafePadding(12);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (visible && reelId) {
@@ -84,11 +92,14 @@ export const ReelCommentsBottomSheet: React.FC<ReelCommentsBottomSheetProps> = (
 
     try {
       const res = await socialApi.addComment(reelId, currentText);
+      if (!mountedRef.current) return;
       if (res?.data?.id) {
         setComments(prev => prev.map(c => (c.id === newComment.id ? res.data : c)));
       }
-    } catch {
-      // Local comment persists for offline / sample creators
+    } catch (err: any) {
+      if (!mountedRef.current) return;
+      setComments(prev => prev.filter(c => c.id !== newComment.id));
+      Alert.alert('Comment failed', err?.message || 'Could not post comment. Please try again.');
     }
   };
 

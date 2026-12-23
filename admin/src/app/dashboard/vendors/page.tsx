@@ -291,17 +291,28 @@ export default function VendorsPage() {
           {(item.documents || []).length === 0 ? (
             <span className="text-xs text-gray-400">—</span>
           ) : (
-            (item.documents || []).slice(0, 3).map((url, i) => (
-              <a
-                key={`${url}-${i}`}
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200"
-              >
-                <FileText size={10} /> Doc {i + 1}
-              </a>
-            ))
+            (item.documents || []).slice(0, 3).map((url, i) => {
+              let safeUrl: string | null = null;
+              try {
+                const parsed = new URL(url);
+                if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+                  safeUrl = parsed.toString();
+                }
+              } catch {
+                safeUrl = null;
+              }
+              return safeUrl ? (
+                <a
+                  key={`${url}-${i}`}
+                  href={safeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200"
+                >
+                  <FileText size={10} /> Doc {i + 1}
+                </a>
+              ) : null;
+            })
           )}
         </div>
       ),

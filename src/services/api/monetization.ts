@@ -158,4 +158,17 @@ export const monetizationApi = {
     const res = await apiClient.post('/monetization/pal-points-partner/offers/manage', body);
     return (res as any).data ?? res;
   },
+
+  async restoreIap(
+    platform: 'android' | 'ios',
+    purchases: Array<{ productId: string; purchaseToken: string; transactionId?: string }>,
+  ) {
+    const res = await apiClient.post('/monetization/iap/restore', { platform, purchases });
+    return (res as any).data ?? res;
+  },
+
+  async cancelSubscription(subscriptionId: string) {
+    const res = await apiClient.post(`/monetization/subscriptions/${subscriptionId}/cancel`, {});
+    return (res as any).data ?? res;
+  },
 };

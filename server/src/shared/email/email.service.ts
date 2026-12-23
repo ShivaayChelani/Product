@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 import { logger } from '../../config/logger';
 import {
   formatFromAddress,
@@ -13,7 +13,7 @@ import {
 const BREVO_SEND_URL = 'https://api.brevo.com/v3/smtp/email';
 const BREVO_ACCOUNT_URL = 'https://api.brevo.com/v3/account';
 
-let transporter: nodemailer.Transporter | null = null;
+let transporter: Transporter | null = null;
 let transporterKey: string | null = null;
 
 function transporterCacheKey(config: SmtpConfig): string {
@@ -26,7 +26,7 @@ export function resetEmailTransporter(): void {
   transporterKey = null;
 }
 
-function getTransporter(): nodemailer.Transporter | null {
+function getTransporter(): Transporter | null {
   const config = getSmtpConfig();
   if (!config) {
     return null;

@@ -66,16 +66,16 @@ export const monetizationApi = {
     return client.post<{ success: boolean; data: SubscriptionPlan }>("/monetization/admin/plans", body);
   },
   updatePlan(id: string, body: Record<string, unknown>) {
-    return client.patch<{ success: boolean; data: SubscriptionPlan }>(`/monetization/admin/plans/${id}`, body);
+    return client.patch<{ success: boolean; data: SubscriptionPlan }>(`/monetization/admin/plans/${encodeURIComponent(id)}`, body);
   },
   setStatus(id: string, status: PlanStatus) {
-    return client.patch<{ success: boolean; data: SubscriptionPlan }>(`/monetization/admin/plans/${id}/status`, { status });
+    return client.patch<{ success: boolean; data: SubscriptionPlan }>(`/monetization/admin/plans/${encodeURIComponent(id)}/status`, { status });
   },
   duplicate(id: string) {
-    return client.post<{ success: boolean; data: SubscriptionPlan }>(`/monetization/admin/plans/${id}/duplicate`);
+    return client.post<{ success: boolean; data: SubscriptionPlan }>(`/monetization/admin/plans/${encodeURIComponent(id)}/duplicate`);
   },
   remove(id: string) {
-    return client.delete(`/monetization/admin/plans/${id}`);
+    return client.delete(`/monetization/admin/plans/${encodeURIComponent(id)}`);
   },
   getAds() {
     return client.get("/monetization/admin/ads");
@@ -90,13 +90,13 @@ export const monetizationApi = {
     return client.post("/monetization/admin/coupons", body);
   },
   deleteCoupon(id: string) {
-    return client.delete(`/monetization/admin/coupons/${id}`);
+    return client.delete(`/monetization/admin/coupons/${encodeURIComponent(id)}`);
   },
   listTransactions(page = 1, limit = 20) {
     return client.get("/monetization/admin/transactions", { params: { page, limit } });
   },
   invoicePdfUrl(invoiceOrTxId: string) {
-    return `/api/proxy/monetization/admin/invoices/${invoiceOrTxId}/pdf`;
+    return `/api/proxy/monetization/admin/invoices/${encodeURIComponent(invoiceOrTxId)}/pdf`;
   },
   adminGrant(body: {
     userId: string;
@@ -121,7 +121,7 @@ export const monetizationApi = {
     return client.post("/monetization/admin/plans/sort", { orderedIds });
   },
   getPlan(id: string) {
-    return client.get(`/monetization/plans/${id}`);
+    return client.get(`/monetization/plans/${encodeURIComponent(id)}`);
   },
   listRefunds(page = 1) {
     return client.get("/monetization/admin/refunds", { params: { page } });
@@ -133,7 +133,7 @@ export const monetizationApi = {
     return client.get("/monetization/admin/documents", { params: { page } });
   },
   reviewDocument(id: string, status: string, rejectionReason?: string) {
-    return client.patch(`/monetization/admin/documents/${id}`, { status, rejectionReason });
+    return client.patch(`/monetization/admin/documents/${encodeURIComponent(id)}`, { status, rejectionReason });
   },
   getPalPointsPartnerConfig() {
     return client.get("/monetization/admin/pal-points-partner/config");
@@ -142,7 +142,7 @@ export const monetizationApi = {
     return client.patch("/monetization/admin/pal-points-partner/config", body);
   },
   enablePalPointsPartnerVendor(vendorId: string, enabled: boolean) {
-    return client.patch(`/monetization/admin/pal-points-partner/vendors/${vendorId}`, { enabled });
+    return client.patch(`/monetization/admin/pal-points-partner/vendors/${encodeURIComponent(vendorId)}`, { enabled });
   },
   listSubscriptionAudit(page = 1) {
     return client.get("/monetization/admin/subscription-audit", { params: { page } });

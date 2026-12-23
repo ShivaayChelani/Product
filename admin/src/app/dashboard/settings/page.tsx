@@ -195,7 +195,7 @@ export default function SettingsPage() {
       );
     }
 
-    if (s.key.includes('secret') || s.key.includes('key') || s.key.includes('token') || s.key.includes('password')) {
+    if (/(secret|key|token|password)/i.test(s.key)) {
       const show = showValues[s.key] || false;
       return (
         <div className="relative">
@@ -298,7 +298,10 @@ export default function SettingsPage() {
             setPwError(''); setPwSuccess('');
             if (!pwCurrent || !pwNew || !pwConfirm) { setPwError('All fields are required'); return; }
             if (pwNew !== pwConfirm) { setPwError('Passwords do not match'); return; }
-            if (pwNew.length < 8) { setPwError('Password must be at least 8 characters'); return; }
+            if (pwNew.length < 8 || !/[A-Z]/.test(pwNew) || !/[a-z]/.test(pwNew) || !/[0-9]/.test(pwNew)) {
+              setPwError('Password must be 8+ chars with uppercase, lowercase, and a number');
+              return;
+            }
             setPwLoading(true);
             try {
               await changePassword(pwCurrent, pwNew);

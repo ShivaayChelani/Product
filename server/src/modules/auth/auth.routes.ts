@@ -25,7 +25,7 @@ router.patch('/profile', authenticate, validate(updateProfileSchema), authContro
 router.patch('/password', authenticate, validate(changePasswordSchema), authController.changePassword);
 router.get('/account/deletion-info', authenticate, authController.getDeletionInfo);
 router.post('/account/deletion-code', authenticate, forgotPasswordLimiter, authController.requestAccountDeletionCode);
-router.delete('/account', authenticate, validate(deleteAccountSchema), authController.deleteAccount);
+router.delete('/account', authenticate, otpVerifyLimiter, validate(deleteAccountSchema), authController.deleteAccount);
 router.patch('/active-mode', authenticate, validate(activeModeSchema), authController.setActiveMode);
 router.patch('/active-role', authenticate, validate(activeRoleAliasSchema), authController.setActiveMode);
 router.get('/setup-vendor', authenticate, requireAdmin, authController.setupVendor);

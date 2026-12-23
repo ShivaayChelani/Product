@@ -1,6 +1,6 @@
 import { ApiError } from '../../shared/utils/ApiError';
 import { cityDisplayName } from '../../shared/utils/cityIdentity';
-import * as XLSX from 'xlsx';
+import { readSheet } from 'read-excel-file/node';
 
 export const REQUIRED_HEADERS = [
   'City name',
@@ -261,34 +261,43 @@ export function buildImportPreview(rawRows: readonly (readonly unknown[])[]): Tr
   };
 }
 
-export function treasureHuntRowsFromWorkbook(fileBuffer: Buffer): Array<Array<unknown>> {
-  let workbook: XLSX.WorkBook;
-  try {
-    workbook = XLSX.read(fileBuffer, { type: 'buffer' });
-  } catch {
+function formatCellValue(cell: unknown): string {
+  if (cell === null || cell === undefined) return '';
+  if (cell instanceof Date) return cell.toISOString();
+  return String(cell);
+}
+
+export async function treasureHuntRowsFromWorkbook(fileBuffer: Buffer): Promise<Array<Array<unknown>>> {
+  if (
+    fileBuffer.length >= 4 &&
+    fileBuffer[0] === 0xd0 &&
+    fileBuffer[1] === 0xcf &&
+    fileBuffer[2] === 0x11 &&
+    fileBuffer[3] === 0xe0
+  ) {
     throw new ApiError(
       400,
-      'Could not read this Excel file. Make sure it is a valid .xlsx or .xls file.',
+      'Legacy binary .xls files are not supported. Please save your spreadsheet as .xlsx and re-upload.',
     );
   }
 
-  if (workbook.SheetNames.length === 0) {
+  let rows: Array<Array<unknown>>;
+  try {
+    rows = await readSheet(fileBuffer, { trim: false });
+  } catch {
+    throw new ApiError(
+      400,
+      'Could not read this Excel file. Make sure it is a valid .xlsx file.',
+    );
+  }
+
+  if (!rows || rows.length === 0) {
     throw new ApiError(400, 'The selected Excel sheet is empty.');
   }
 
-  const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-  if (!worksheet || !worksheet['!ref']) {
-    throw new ApiError(400, 'The selected Excel sheet is empty.');
-  }
-
-  return XLSX.utils.sheet_to_json(worksheet, {
-    header: 1,
-    defval: '',
-    blankrows: true,
-    raw: false,
-  });
+  return rows.map((row) => row.map(formatCellValue));
 }
 
-export function validateTreasureHuntExcelFile(fileBuffer: Buffer): TreasureHuntImportPreview {
-  return buildImportPreview(treasureHuntRowsFromWorkbook(fileBuffer));
+export async function validateTreasureHuntExcelFile(fileBuffer: Buffer): Promise<TreasureHuntImportPreview> {
+  return buildImportPreview(await treasureHuntRowsFromWorkbook(fileBuffer));
 }

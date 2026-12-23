@@ -594,9 +594,20 @@ export async function logout(): Promise<void> {
   } catch {
     // Always clear local session even if the API logout fails.
   }
-  await AsyncStorage.removeItem(AUTH_SESSION_KEY);
-  await AsyncStorage.removeItem(AUTH_USER_KEY);
   await forgetAppleUserId();
+  await clearAuthSessionStorage();
+}
+
+/** Wipe persisted tokens, cached user identity, and per-user local data on expiry/sign-out. */
+export async function clearAuthSessionStorage(): Promise<void> {
+  await apiClient.setToken(null);
+  if (typeof apiClient.setRefreshToken === 'function') {
+    await apiClient.setRefreshToken(null);
+  }
+  if (typeof (apiClient as any).destroy === 'function') {
+    await apiClient.destroy();
+  }
+  await AsyncStorage.multiRemove([AUTH_SESSION_KEY, AUTH_USER_KEY]);
   await purgeUserLocalData();
 }
 
@@ -629,9 +640,7 @@ export async function restoreSession(): Promise<UserProfile | null> {
       const status = err?.status;
       const isDefinitiveRejection = status === 401 || status === 403 || status === 406;
       if (isDefinitiveRejection) {
-        await apiClient.setToken(null);
-        await AsyncStorage.removeItem(AUTH_SESSION_KEY);
-        await AsyncStorage.removeItem(AUTH_USER_KEY);
+        await clearAuthSessionStorage();
         return null;
       }
       // Transient network/server failure: keep the persisted session and fall
@@ -693,18 +702,15 @@ export async function resetPassword(input: { email: string; token: string; passw
 
 export async function updateUserProfile(uid: string, updates: Partial<UserProfile>): Promise<void> {
   if (DEV_FLAGS.USE_SERVER_API && uid !== 'guest-user') {
-    try {
-      const serverUpdates: any = {};
-      if (updates.displayName !== undefined) serverUpdates.name = updates.displayName;
-      if (updates.bio !== undefined) serverUpdates.bio = updates.bio;
-      if (updates.interests !== undefined) serverUpdates.interests = updates.interests;
-      if (updates.travelInterests !== undefined) serverUpdates.interests = updates.travelInterests;
-      if (updates.avatarStyle !== undefined) serverUpdates.avatarStyle = updates.avatarStyle;
-      if (updates.avatar !== undefined) serverUpdates.avatar = updates.avatar;
+    const serverUpdates: Record<string, unknown> = {};
+    if (updates.displayName !== undefined) serverUpdates.name = updates.displayName;
+    if (updates.bio !== undefined) serverUpdates.bio = updates.bio;
+    if (updates.interests !== undefined) serverUpdates.interests = updates.interests;
+    if (updates.travelInterests !== undefined) serverUpdates.interests = updates.travelInterests;
+    if (updates.avatarStyle !== undefined) serverUpdates.avatarStyle = updates.avatarStyle;
+    if (updates.avatar !== undefined) serverUpdates.avatar = updates.avatar;
 
-      await authApi.updateProfile(serverUpdates);
-    } catch (err) {
-    }
+    await authApi.updateProfile(serverUpdates);
   }
 
   const userRaw = await AsyncStorage.getItem(AUTH_USER_KEY);

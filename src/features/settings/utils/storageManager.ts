@@ -68,7 +68,7 @@ export async function clearDownloads(): Promise<void> {
 
 export async function countOfflineSyncPending(): Promise<number> {
   try {
-    const raw = await AsyncStorage.getItem('ps_sync_queue');
+    const raw = await AsyncStorage.getItem('PALSAFAR_SYNC_QUEUE');
     if (!raw) return 0;
     const parsed = JSON.parse(raw) as unknown[];
     return Array.isArray(parsed) ? parsed.length : 0;

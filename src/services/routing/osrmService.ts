@@ -56,8 +56,19 @@ export function setRoutingBaseUrl(url: string): void {
  * from minor location jitter.
  */
 const CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_ROUTE_CACHE_ENTRIES = 200;
 type CachedRoute = RouteResult & { expiresAt: number };
 const routeCache = new Map<string, CachedRoute>();
+
+function setBoundedRouteCache(key: string, value: CachedRoute): void {
+  if (routeCache.has(key)) routeCache.delete(key);
+  while (routeCache.size >= MAX_ROUTE_CACHE_ENTRIES) {
+    const oldest = routeCache.keys().next().value;
+    if (oldest === undefined) break;
+    routeCache.delete(oldest);
+  }
+  routeCache.set(key, value);
+}
 
 /**
  * Round coordinates to suppress GPS jitter in cache keys.
@@ -277,7 +288,7 @@ export async function getOSRMRoute(
   for (const host of hosts) {
     const result = await fetchSingleOsrmHost(host, originLat, originLng, destLat, destLng, profile);
     if (result) {
-      routeCache.set(cacheKey, { ...result, expiresAt: Date.now() + CACHE_TTL_MS });
+      setBoundedRouteCache(cacheKey, { ...result, expiresAt: Date.now() + CACHE_TTL_MS });
       return result;
     }
   }

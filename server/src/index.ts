@@ -9,6 +9,7 @@ import { ensureSeedData } from './config/db-seed';
 import { analyticsService } from './modules/analytics/analytics.service';
 import { isSmtpConfigured, verifySmtpConnection } from './shared/email/email.service';
 import { disconnectDirectPrisma } from './modules/database-admin/database-admin.service';
+import { closeRedis } from './config/redis';
 
 let server: Server;
 
@@ -73,6 +74,7 @@ async function shutdown(signal: string) {
       await Promise.allSettled([
         disconnectDatabase(),
         disconnectDirectPrisma(),
+        closeRedis(),
       ]);
       logger.info('Server closed and DB disconnected cleanly');
       process.exit(0);
@@ -86,6 +88,7 @@ async function shutdown(signal: string) {
     await Promise.allSettled([
       disconnectDatabase(),
       disconnectDirectPrisma(),
+      closeRedis(),
     ]);
     process.exit(0);
   }

@@ -51,11 +51,11 @@ export interface LegalAcceptanceStatus extends LegalCurrentVersions {
 
 export const legalApi = {
   async getDocument(type: LegalDocumentType, locale = 'en') {
-    return apiClient.get<LegalDocumentPayload>(`/legal/${type}?locale=${locale}`);
+    return apiClient.get<LegalDocumentPayload>(`/legal/${encodeURIComponent(type)}?locale=${encodeURIComponent(locale)}`);
   },
 
   async listTypes(locale = 'en') {
-    return apiClient.get<LegalTypeSummary[]>(`/legal/types?locale=${locale}`);
+    return apiClient.get<LegalTypeSummary[]>(`/legal/types?locale=${encodeURIComponent(locale)}`);
   },
 
   /**
@@ -64,7 +64,7 @@ export const legalApi = {
    * These are validated server-side at registration time.
    */
   async getCurrentVersions(locale = 'en') {
-    return apiClient.get<LegalCurrentVersions>(`/legal/current-versions?locale=${locale}`);
+    return apiClient.get<LegalCurrentVersions>(`/legal/current-versions?locale=${encodeURIComponent(locale)}`);
   },
 
   async getAcceptanceStatus() {

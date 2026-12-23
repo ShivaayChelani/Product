@@ -2,7 +2,7 @@ import type { Breadcrumb, ErrorEvent as SentryErrorEvent } from '@sentry/react-n
 
 /** Keys (case-insensitive) stripped or redacted from payloads. */
 const SENSITIVE_KEY =
-  /^(authorization|cookie|set-cookie|x-api-key|api[_-]?key|password|passwd|pwd|secret|token|refresh[_-]?token|access[_-]?token|id[_-]?token|session[_-]?id|otp|pin|cvv|cvc|card[_-]?number|credit[_-]?card|razorpay|payment|bearer)$/i;
+  /^(authorization|cookie|set-cookie|x-api-key|api[_-]?key|password|password[_-]?hash|passwd|pwd|secret|secret[_-]?key|token|refresh[_-]?token|access[_-]?token|id[_-]?token|reset[_-]?token|reset[_-]?session[_-]?token|verification[_-]?token|session[_-]?id|otp|email[_-]?otp|dev[_-]?code|vendor[_-]?code|pin|cvv|cvc|card[_-]?number|credit[_-]?card|razorpay|razorpay[_-]?signature|payment|bearer|pan|aadhaar|gst[_-]?number|govt[_-]?id)$/i;
 
 const JWT_PATTERN = /^Bearer\s+eyJ[\w-]+\.[\w-]+\.[\w-]+$/i;
 const JWT_INLINE = /eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/g;

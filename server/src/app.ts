@@ -8,6 +8,7 @@ import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
 import { swaggerSpec } from './config/swagger';
 import { isDatabaseShuttingDown, checkDatabaseReadiness } from './config/database';
+import { getRedisClient } from './config/redis';
 import { isFirebaseReady } from './config/firebase';
 import { isSmtpConfigured } from './shared/email/email.service';
 import { errorHandler } from './middleware/errorHandler';
@@ -175,7 +176,8 @@ app.use((req, _res, next) => {
     || (req.path.includes('/trips/') && req.path.endsWith('/generate'))
     || req.path.startsWith('/api/v1/ai/');
   const isAuthEmail =
-    req.path.includes('/auth/forgot-password')
+    req.path.includes('/auth/register')
+    || req.path.includes('/auth/forgot-password')
     || req.path.includes('/auth/login-otp/')
     || req.path.includes('/auth/reset-password')
     || req.path.includes('/auth/verify-reset-otp')
@@ -246,8 +248,8 @@ app.get('/health/ready', async (_req, res) => {
       timestamp: new Date().toISOString(),
     });
   }
-  const isReady = await checkDatabaseReadiness(3000);
-  if (!isReady) {
+  const dbReadiness = await checkDatabaseReadiness(3000);
+  if (!dbReadiness.ready) {
     return res.status(503).json({
       status: 'database_unavailable',
       ready: false,
@@ -272,8 +274,8 @@ async function readinessHandler(_req: any, res: any) {
   if (isDatabaseShuttingDown()) {
     database = 'down';
   } else {
-    const isReady = await checkDatabaseReadiness(3000);
-    database = isReady ? 'up' : 'down';
+    const dbReadiness = await checkDatabaseReadiness(3000);
+    database = dbReadiness.ready ? 'up' : 'down';
   }
 
   const cloudinaryConfigured = Boolean(
@@ -281,6 +283,12 @@ async function readinessHandler(_req: any, res: any) {
   );
   const firebaseConfigured = isFirebaseReady();
   const smtpConfigured = isSmtpConfigured();
+  const redisClient = env.redisUrl ? getRedisClient() : null;
+  const redisStatus = !env.redisUrl
+    ? 'not_used'
+    : redisClient?.status === 'ready'
+      ? 'up'
+      : 'degraded';
   const ready = database === 'up';
 
   res.status(ready ? 200 : 503).json({
@@ -290,7 +298,7 @@ async function readinessHandler(_req: any, res: any) {
       cloudinary: cloudinaryConfigured ? 'configured' : 'missing',
       firebase: firebaseConfigured ? 'configured' : 'missing',
       smtp: smtpConfigured ? 'configured' : 'missing',
-      redis: 'not_used',
+      redis: redisStatus,
     },
     message: ready ? 'PalSafar API is ready' : 'PalSafar API not ready',
     meta: { uptime: process.uptime() },

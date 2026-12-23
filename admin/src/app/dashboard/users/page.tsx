@@ -45,14 +45,26 @@ function FieldRow({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ExternalLink({ href, label }: { href: string; label?: string }) {
+  let safeHref: string | null = null;
+  try {
+    const parsed = new URL(href);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      safeHref = parsed.toString();
+    }
+  } catch {
+    safeHref = null;
+  }
+  if (!safeHref) {
+    return <span className="text-xs text-muted-foreground break-all">{label || href}</span>;
+  }
   return (
     <a
-      href={href}
+      href={safeHref}
       target="_blank"
-      rel="noreferrer"
+      rel="noopener noreferrer"
       className="text-emerald-700 underline decoration-emerald-300 underline-offset-2 hover:text-emerald-900"
     >
-      {label || href}
+      {label || safeHref}
     </a>
   );
 }

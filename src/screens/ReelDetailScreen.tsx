@@ -99,6 +99,20 @@ export default function ReelDetailScreen({
     ));
   }, []);
 
+  const handleReport = useCallback(async (targetReelId: string) => {
+    if (isGuest || user?.uid === 'guest-user' || !user) {
+      promptGuestAuth('report Moments');
+      return;
+    }
+    try {
+      const { socialApi } = require('../services/api/social') as typeof import('../services/api/social');
+      await socialApi.reportReel(targetReelId, 'Inappropriate content');
+      Alert.alert('Reported', 'Thank you. Our team will review this Moment.');
+    } catch (err: any) {
+      Alert.alert('Could not report', err?.message || 'Please try again later.');
+    }
+  }, [isGuest, user, promptGuestAuth]);
+
   const handleReelViewed = useCallback((reelId: string) => {
     void trackReelView(reelId).then((recorded) => {
       if (!recorded) return;
@@ -204,6 +218,7 @@ export default function ReelDetailScreen({
         onLike={handleLike}
         onComment={handleOpenComment}
         onShare={handleShare}
+        onReport={handleReport}
         onPressAuthor={handlePressAuthor}
         isTabFocused={isFocused}
         onReelViewed={handleReelViewed}

@@ -20,8 +20,9 @@ function paiseToRupees(paise: number) {
 function buildPrices(form: typeof emptyForm): Array<{ period: PlanPeriod; amountPaise: number; currency: string }> {
   const prices: Array<{ period: PlanPeriod; amountPaise: number; currency: string }> = [];
   const push = (period: PlanPeriod, rupees: string) => {
+    if (rupees.trim() === "") return;
     const n = Number(rupees);
-    if (Number.isFinite(n) && n > 0) {
+    if (Number.isFinite(n) && n >= 0) {
       prices.push({ period, amountPaise: Math.round(n * 100), currency: "INR" });
     }
   };
@@ -128,14 +129,14 @@ export default function MonetizationPlansPage() {
         features:
           form.audience === "VENDOR"
             ? {
-                maxOffers: Number(form.maxOffers) || 20,
-                maxReels: Number(form.maxReels) || 10,
+                maxOffers: form.maxOffers !== "" && Number.isFinite(Number(form.maxOffers)) ? Number(form.maxOffers) : 20,
+                maxReels: form.maxReels !== "" && Number.isFinite(Number(form.maxReels)) ? Number(form.maxReels) : 10,
                 analyticsLevel: form.analyticsLevel,
                 featuredListing: form.featuredListing,
               }
             : form.audience === "CREATOR"
             ? {
-                uploadLimit: Number(form.uploadLimit) || 30,
+                uploadLimit: form.uploadLimit !== "" && Number.isFinite(Number(form.uploadLimit)) ? Number(form.uploadLimit) : 30,
                 analyticsLevel: form.analyticsLevel,
                 verifiedBadge: form.verifiedBadge,
                 priorityRanking: form.priorityRanking,
@@ -253,14 +254,14 @@ export default function MonetizationPlansPage() {
         features:
           form.audience === "VENDOR"
             ? {
-                maxOffers: Number(form.maxOffers) || 20,
-                maxReels: Number(form.maxReels) || 10,
+                maxOffers: form.maxOffers !== "" && Number.isFinite(Number(form.maxOffers)) ? Number(form.maxOffers) : 20,
+                maxReels: form.maxReels !== "" && Number.isFinite(Number(form.maxReels)) ? Number(form.maxReels) : 10,
                 analyticsLevel: form.analyticsLevel,
                 featuredListing: form.featuredListing,
               }
             : form.audience === "CREATOR"
             ? {
-                uploadLimit: Number(form.uploadLimit) || 30,
+                uploadLimit: form.uploadLimit !== "" && Number.isFinite(Number(form.uploadLimit)) ? Number(form.uploadLimit) : 30,
                 analyticsLevel: form.analyticsLevel,
                 verifiedBadge: form.verifiedBadge,
                 priorityRanking: form.priorityRanking,
@@ -294,6 +295,10 @@ export default function MonetizationPlansPage() {
   };
 
   const persistSort = async () => {
+    if (audience !== "ALL") {
+      notify("error", "Switch filter to All plans before saving global sort order");
+      return;
+    }
     try {
       await monetizationApi.sortPlans(filtered.map((p) => p.id));
       notify("success", "Sort order saved");
@@ -354,7 +359,15 @@ export default function MonetizationPlansPage() {
               </select>
             </label>
             <label className="text-sm">Name
-              <input className="mt-1 w-full rounded border px-3 py-2" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value, slug: e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-") })} />
+              <input
+                className="mt-1 w-full rounded border px-3 py-2"
+                value={form.name}
+                onChange={(e) => setForm({
+                  ...form,
+                  name: e.target.value,
+                  ...(editingPlan ? {} : { slug: e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-") }),
+                })}
+              />
             </label>
             <label className="text-sm">Slug
               <input className="mt-1 w-full rounded border px-3 py-2" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} />

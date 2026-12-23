@@ -119,13 +119,21 @@ export const changePasswordSchema = z.object({
 }).strict();
 
 export const deleteAccountSchema = z.object({
-  password: z.string().min(1, 'Password is required'),
+  password: z.string().min(1, 'Password is required').max(128).optional(),
   confirmDeletion: z.literal(true, {
     errorMap: () => ({ message: 'confirmDeletion must be true' }),
   }),
   reason: z.string().max(500).optional(),
   otp: z.string().min(4).max(12).optional(),
-}).strict();
+}).strict().superRefine((data, ctx) => {
+  if (!data.password?.trim() && !data.otp?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['password'],
+      message: 'Password or email verification code is required.',
+    });
+  }
+});
 
 export const activeModeSchema = z.object({
   activeMode: z.nativeEnum(Role),

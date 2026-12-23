@@ -69,6 +69,9 @@ export default function AnalyticsPage() {
       setRevenue(rev);
       setUserSeries(Array.isArray(users) ? users : []);
       setPlacesTotal(canonical?.places?.total ?? 0);
+      if (!ov && !gr && !ci && !rev && (!Array.isArray(users) || users.length === 0) && !canonical) {
+        setError("Could not reach analytics services. Please try refreshing.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load analytics");
     } finally {
@@ -173,7 +176,15 @@ const topCities = useMemo(
             <button
               type="button"
               disabled={exporting}
-              onClick={() => handleExport(activeTab === "revenue" ? "revenue" : activeTab === "places" ? "places" : "users")}
+              onClick={() => handleExport(
+                activeTab === "revenue"
+                  ? "revenue"
+                  : activeTab === "places"
+                    ? "places"
+                    : activeTab === "growth"
+                      ? "engagement"
+                      : "users"
+              )}
               className="admin-btn-primary"
             >
               <Download size={16} />

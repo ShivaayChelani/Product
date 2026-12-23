@@ -23,6 +23,7 @@ import { TravelSocialTheme as T } from '../theme';
 import { formatSocialCount } from '../utils/formatCount';
 import { travelSocialQueryKeys } from '../api/queryClient';
 import { socialApi } from '../../../services/api';
+import { userAppApi } from '../../../services/api/userApp';
 import { buildCreatorShareUrl } from '../../../services/sharing/shareLinks';
 import { extractCreatorHandle } from '../../../utils/creatorHandle';
 import { copyToClipboard } from '../../../utils/clipboard';
@@ -553,22 +554,80 @@ export default function ViewCreatorProfileScreen({ username, onBack }: Props) {
                 <Icon name="chevron-forward" size={20} color="#999999" />
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.optionCard}
-                onPress={() => {
-                  setOptionsModalVisible(false);
-                  Alert.alert('Reported', 'Thanks. Our team will review this profile.');
-                }}
-              >
-                <View style={[styles.optionIconWrap, { backgroundColor: '#F7F6F1' }]}>
-                  <Icon name="flag-outline" size={22} color="#C94A4A" />
-                </View>
-                <View style={styles.optionTextWrap}>
-                  <Text style={styles.optionTitle}>Report profile</Text>
-                  <Text style={styles.optionSub}>Report inappropriate content</Text>
-                </View>
-                <Icon name="chevron-forward" size={20} color="#999999" />
-              </TouchableOpacity>
+              {!isSelf && (
+                <>
+                  {profile?.userId ? (
+                    <TouchableOpacity
+                      style={styles.optionCard}
+                      onPress={() => {
+                        setOptionsModalVisible(false);
+                        if (isGuest) {
+                          Alert.alert('Sign in required', 'Sign in to block users.');
+                          return;
+                        }
+                        Alert.alert(
+                          'Block Creator',
+                          `Block ${displayName}? Their content will be hidden from your feed.`,
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: 'Block',
+                              style: 'destructive',
+                              onPress: () => {
+                                userAppApi
+                                  .blockUser(profile.userId!)
+                                  .then(() => Alert.alert('Blocked', 'Creator blocked. Manage blocks in Privacy Settings.'))
+                                  .catch((err: unknown) => {
+                                    Alert.alert('Could not block', err instanceof Error ? err.message : 'Please try again.');
+                                  });
+                              },
+                            },
+                          ],
+                        );
+                      }}
+                    >
+                      <View style={[styles.optionIconWrap, { backgroundColor: '#F7F6F1' }]}>
+                        <Icon name="ban-outline" size={22} color="#C94A4A" />
+                      </View>
+                      <View style={styles.optionTextWrap}>
+                        <Text style={styles.optionTitle}>Block creator</Text>
+                        <Text style={styles.optionSub}>Hide content from this account</Text>
+                      </View>
+                      <Icon name="chevron-forward" size={20} color="#999999" />
+                    </TouchableOpacity>
+                  ) : null}
+
+                  <TouchableOpacity
+                    style={styles.optionCard}
+                    onPress={() => {
+                      setOptionsModalVisible(false);
+                      if (isGuest) {
+                        Alert.alert('Sign in required', 'Sign in to submit a safety report.');
+                        return;
+                      }
+                      userAppApi
+                        .submitFeedback('support', `Creator profile safety report: ${genuineUsername || profile?.id}`, {
+                          type: 'creator_profile_report',
+                          creatorProfileId: profile?.id,
+                          creatorUsername: genuineUsername || undefined,
+                        })
+                        .then(() => Alert.alert('Reported', 'Thank you. Our moderation team received your report.'))
+                        .catch((err: unknown) => {
+                          Alert.alert('Report failed', err instanceof Error ? err.message : 'Could not submit report.');
+                        });
+                    }}
+                  >
+                    <View style={[styles.optionIconWrap, { backgroundColor: '#F7F6F1' }]}>
+                      <Icon name="flag-outline" size={22} color="#C94A4A" />
+                    </View>
+                    <View style={styles.optionTextWrap}>
+                      <Text style={styles.optionTitle}>Report profile</Text>
+                      <Text style={styles.optionSub}>Send a safety report for review</Text>
+                    </View>
+                    <Icon name="chevron-forward" size={20} color="#999999" />
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
           </TouchableOpacity>
         </TouchableOpacity>

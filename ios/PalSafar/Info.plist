@@ -60,8 +60,6 @@
 	<string>PalSafar needs camera access to capture quest checkpoints and profile photos.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>PalSafar connects to the Metro development server on your local network while a debug build is running.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>PalSafar uses your location to show nearby places, personalize travel discovery, and support location-based travel features while you are using the app. PalSafar does not track your location in the background.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>PalSafar uses your location to show nearby travel spots, places of interest, and vendors on the map.</string>
 	<key>NSMicrophoneUsageDescription</key>

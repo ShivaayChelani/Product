@@ -25,10 +25,15 @@ export async function POST(request: Request) {
 
   const { ok, status, payload } = await postBackendJson("/auth/refresh", { refreshToken });
   if (!ok) {
-    return NextResponse.json(
+    const failedRes = NextResponse.json(
       { success: false, message: (payload.message as string) || "Session expired" },
       { status },
     );
+    if (status === 401 || status === 403) {
+      failedRes.cookies.delete(ADMIN_TOKEN_COOKIE);
+      failedRes.cookies.delete(ADMIN_REFRESH_COOKIE);
+    }
+    return failedRes;
   }
 
   const accessToken = (payload as { data?: { accessToken?: string; refreshToken?: string } }).data?.accessToken;

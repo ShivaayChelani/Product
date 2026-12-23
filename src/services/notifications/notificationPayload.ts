@@ -61,11 +61,37 @@ function mapEntityToScreenParams(
   }
 }
 
+const PUSH_ALLOWED_SCREENS = new Set<keyof RootStackParamList>([
+  'MainTabs',
+  'SpotDetail',
+  'ReelDetail',
+  'TripDetail',
+  'VendorProfile',
+  'CollaborationDetail',
+  'CollaborationReview',
+  'CollaborationRequest',
+  'CollaborationsDashboard',
+  'VendorTabs',
+  'CreatorTabs',
+  'AITripPlanner',
+  'Rewards',
+  'Wallet',
+  'Settings',
+  'Notifications',
+  'Events',
+  'EventDetail',
+  'LegalHub',
+  'LegalDocument',
+]);
+
 export function resolveNotificationRoute(
   payload: NormalizedNotificationPayload,
 ): NotificationRouteTarget | null {
   if (payload.screen) {
-    const screen = payload.screen as keyof RootStackParamList;
+    const candidate = payload.screen as keyof RootStackParamList;
+    const screen: keyof RootStackParamList = PUSH_ALLOWED_SCREENS.has(candidate)
+      ? candidate
+      : 'Notifications';
     const params = mapEntityToScreenParams(screen, payload.entityId, payload.params);
     return { screen, params };
   }

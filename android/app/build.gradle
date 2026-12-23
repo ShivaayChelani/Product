@@ -120,8 +120,8 @@ android {
         applicationId "com.palsasafar"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 10
-        versionName "1.1.4"
+        versionCode 11
+        versionName "1.1.5"
         // Keep versionName/versionCode in sync with src/config/monitoringConfig.ts (Sentry release).
         // Defaults to the production app ID; override via ADMOB_APP_ID env or gradle.properties.
         manifestPlaceholders += [

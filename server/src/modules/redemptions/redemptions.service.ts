@@ -15,6 +15,12 @@ function normalizeVendorCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
+function csvSafeCell(val: unknown): string {
+  const s = String(val ?? '');
+  const safe = s.length > 0 && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export const redemptionsService = {
   /**
    * Offer redemption via vendor code — instant verification, sequential receipt.
@@ -481,6 +487,7 @@ export const redemptionsService = {
         });
         vendorUserId = vendor?.userId ?? null;
         if (vendorUserId) {
+          await tx.$queryRaw`SELECT id FROM wallets WHERE user_id = ${vendorUserId} FOR UPDATE`;
           const vendorWallet = await tx.wallet.findUnique({ where: { userId: vendorUserId } });
           if (!vendorWallet || vendorWallet.palPoints < redemption.pointsSpent) {
             throw new ApiError(
@@ -516,17 +523,25 @@ export const redemptionsService = {
         }
       }
 
-      // Claw back vendor credit (offer redeem + points transfer both credit vendor wallets).
+      // Claw back vendor credit atomically so concurrent refunds never drive balance negative.
       if (vendorUserId && redemption.pointsSpent > 0) {
         const vendorWallet = await tx.wallet.findUnique({ where: { userId: vendorUserId } });
         if (vendorWallet) {
-          await tx.wallet.update({
-            where: { userId: vendorUserId },
+          const debited = await tx.wallet.updateMany({
+            where: { userId: vendorUserId, palPoints: { gte: redemption.pointsSpent } },
             data: {
               palPoints: { decrement: redemption.pointsSpent },
-              lifetimeEarned: Math.max(0, (vendorWallet.lifetimeEarned || 0) - redemption.pointsSpent),
+              lifetimeEarned: {
+                set: Math.max(0, (vendorWallet.lifetimeEarned || 0) - redemption.pointsSpent),
+              },
             },
           });
+          if (debited.count === 0) {
+            throw new ApiError(
+              400,
+              'Vendor has insufficient Pal Points to reverse credit. Adjust the vendor wallet before refunding.',
+            );
+          }
           await tx.walletTransaction.create({
             data: {
               walletId: vendorWallet.id,
@@ -636,15 +651,15 @@ export const redemptionsService = {
     const result = await this.adminListAll({ ...filters, page: 1, limit: 5000 });
     const header = 'Receipt,Status,Points,Discount,User,Email,Vendor,VendorCode,Offer,CreatedAt,RefundedAt\n';
     const rows = result.data.map((r: any) => [
-      r.receiptNumber || '',
-      r.status,
+      csvSafeCell(r.receiptNumber || ''),
+      csvSafeCell(r.status),
       r.pointsSpent,
       r.discountValue,
-      `"${(r.user?.name || '').replace(/"/g, '""')}"`,
-      r.user?.email || '',
-      `"${(r.vendor?.businessName || '').replace(/"/g, '""')}"`,
-      r.vendor?.vendorCode || '',
-      `"${(r.offer?.title || '').replace(/"/g, '""')}"`,
+      csvSafeCell(r.user?.name || ''),
+      csvSafeCell(r.user?.email || ''),
+      csvSafeCell(r.vendor?.businessName || ''),
+      csvSafeCell(r.vendor?.vendorCode || ''),
+      csvSafeCell(r.offer?.title || ''),
       r.createdAt ? new Date(r.createdAt).toISOString() : '',
       r.refundedAt ? new Date(r.refundedAt).toISOString() : '',
     ].join(','));

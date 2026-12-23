@@ -98,8 +98,9 @@ export default function BillingHistoryScreen({ onBack }: { onBack?: () => void }
         Alert.alert('Invoice', 'Please sign in again to download invoices.');
         return;
       }
-      const url = `${API_CONFIG.baseUrl}/monetization/invoices/${invoiceId}/pdf`;
-      const path = `${RNFS.CachesDirectoryPath}/invoice-${invoiceId}.pdf`;
+      const safeInvoiceId = encodeURIComponent(invoiceId);
+      const url = `${API_CONFIG.baseUrl}/monetization/invoices/${safeInvoiceId}/pdf`;
+      const path = `${RNFS.CachesDirectoryPath}/invoice-${invoiceId.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`;
       const result = await RNFS.downloadFile({
         fromUrl: url,
         toFile: path,

@@ -59,7 +59,7 @@ describe.sequential('Collaborations API', () => {
     vendorId = vendor!.id;
     await prisma.vendor.update({
       where: { id: vendorId },
-      data: { subscriptionStatus: 'ACTIVE' },
+      data: { status: 'APPROVED', suspendedAt: null, subscriptionStatus: 'ACTIVE' },
     });
 
     const vendorUserId = vendor!.userId;

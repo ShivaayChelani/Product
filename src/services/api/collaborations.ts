@@ -134,7 +134,7 @@ export const collaborationsApi = {
   },
 
   getById(id: string) {
-    return apiClient.get<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}`);
+    return apiClient.get<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}`);
   },
 
   canCollaborate(creatorProfileId: string) {
@@ -144,44 +144,44 @@ export const collaborationsApi = {
       collaborationId?: string;
       needsSubscription?: boolean;
     }>>(
-      `/collaborations/vendor/can-collaborate/${creatorProfileId}`,
+      `/collaborations/vendor/can-collaborate/${encodeURIComponent(creatorProfileId)}`,
     );
   },
 
   accept(id: string) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/accept`, {});
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/accept`, {});
   },
 
   reject(id: string, reason: string) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/reject`, { reason });
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/reject`, { reason });
   },
 
   cancel(id: string, reason?: string) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/cancel`, { reason });
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/cancel`, { reason });
   },
 
   markInProgress(id: string) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/in-progress`, {});
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/in-progress`, {});
   },
 
   submitReel(id: string, payload: { videoUrl: string; thumbnail?: string; title?: string; description?: string; placeId?: string }) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/submit-reel`, payload);
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/submit-reel`, payload);
   },
 
   approveReel(id: string) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/approve-reel`, {});
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/approve-reel`, {});
   },
 
   publishReel(id: string) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/publish-reel`, {});
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/publish-reel`, {});
   },
 
   requestRevision(id: string, feedback: string) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/request-revision`, { feedback });
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/request-revision`, { feedback });
   },
 
   rejectReel(id: string, reason: string) {
-    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${id}/reject-reel`, { reason });
+    return apiClient.post<StandardApiResponse<CollaborationItem>>(`/collaborations/${encodeURIComponent(id)}/reject-reel`, { reason });
   },
 };
 

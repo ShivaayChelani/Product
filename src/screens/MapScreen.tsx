@@ -462,12 +462,14 @@ export default function MapScreen({
     const originPos = effectivePositionRef.current ?? effectivePosition;
     const routeDestinationLabel = routeDestinationLabelRef.current;
 
-    console.info('[PalSafarRoute] attempt', {
-      origin: originPos
-        ? { latitude: originPos.latitude, longitude: originPos.longitude }
-        : null,
-      destination: { latitude: destLat, longitude: destLng },
-    });
+    if (__DEV__) {
+      console.info('[PalSafarRoute] attempt', {
+        origin: originPos
+          ? { latitude: originPos.latitude, longitude: originPos.longitude }
+          : null,
+        destination: { latitude: destLat, longitude: destLng },
+      });
+    }
 
     if (
       originPos &&
@@ -486,10 +488,12 @@ export default function MapScreen({
     setRouteLastProfile(profile);
 
     if (!originPos || !isNavigableUserPosition(originPos)) {
-      console.warn('[PalSafarGPS] calculateRoute_blocked', {
-        ...describeUserPositionRejection(originPos, NAVIGATION_ACCURACY_MAX_M),
-        permission: hasPermission,
-      });
+      if (__DEV__) {
+        console.warn('[PalSafarGPS] calculateRoute_blocked', {
+          ...describeUserPositionRejection(originPos, NAVIGATION_ACCURACY_MAX_M),
+          permission: hasPermission,
+        });
+      }
       setRouteStatus('no-location');
       setRoute(null);
       setRouteCardVisible(false);
@@ -507,11 +511,13 @@ export default function MapScreen({
       const destLatNum = Number(destLat);
       const destLngNum = Number(destLng);
 
-      console.info('[PalSafarRoute] request', {
-        origin: { latitude: originLat, longitude: originLng },
-        destination: { latitude: destLatNum, longitude: destLngNum },
-        context: directions?.context ?? 'map',
-      });
+      if (__DEV__) {
+        console.info('[PalSafarRoute] request', {
+          origin: { latitude: originLat, longitude: originLng },
+          destination: { latitude: destLatNum, longitude: destLngNum },
+          context: directions?.context ?? 'map',
+        });
+      }
 
       const result =
         profile === 'driving'
@@ -669,6 +675,13 @@ export default function MapScreen({
     eventsGpsPendingRef.current = false;
     setEventsGpsRetryTick(t => t + 1);
   }, [hasPermission, eventsLocationNotice]);
+
+  useEffect(() => {
+    return () => {
+      if (viewportDebounceRef.current) clearTimeout(viewportDebounceRef.current);
+      if (loadChipTimerRef.current) clearTimeout(loadChipTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     effectivePositionRef.current = effectivePosition;
@@ -2025,12 +2038,14 @@ export default function MapScreen({
     if (!permitted) {
       const granted = await requestPermission();
       if (!granted) {
-        console.warn('[PalSafarGPS] navigate_blocked', {
-          reason: 'permission_denied',
-          accuracyM: pos?.accuracy ?? null,
-          ageMs: pos?.timestamp != null ? Date.now() - pos.timestamp : null,
-          permission: false,
-        });
+        if (__DEV__) {
+          console.warn('[PalSafarGPS] navigate_blocked', {
+            reason: 'permission_denied',
+            accuracyM: pos?.accuracy ?? null,
+            ageMs: pos?.timestamp != null ? Date.now() - pos.timestamp : null,
+            permission: false,
+          });
+        }
         Alert.alert('Permission Denied', MAP_NAVIGATE_MESSAGES.permission_denied);
         return false;
       }
@@ -2039,11 +2054,13 @@ export default function MapScreen({
     }
 
     if (!isNavigableUserPosition(pos)) {
-      console.warn('[PalSafarGPS] navigate_retry_fresh', {
-        ...describeUserPositionRejection(pos, NAVIGATION_ACCURACY_MAX_M),
-        permission: permitted,
-        provider: 'fused',
-      });
+      if (__DEV__) {
+        console.warn('[PalSafarGPS] navigate_retry_fresh', {
+          ...describeUserPositionRejection(pos, NAVIGATION_ACCURACY_MAX_M),
+          permission: permitted,
+          provider: 'fused',
+        });
+      }
       const fresh = await requestFreshPosition();
       if (fresh) {
         pos = fresh;
@@ -2061,11 +2078,13 @@ export default function MapScreen({
     logMapNavigate(plan);
 
     if (plan.action !== 'route') {
-      console.warn('[PalSafarGPS] navigate_blocked', {
-        ...describeUserPositionRejection(pos, NAVIGATION_ACCURACY_MAX_M),
-        permission: permitted,
-        provider: 'fused',
-      });
+      if (__DEV__) {
+        console.warn('[PalSafarGPS] navigate_blocked', {
+          ...describeUserPositionRejection(pos, NAVIGATION_ACCURACY_MAX_M),
+          permission: permitted,
+          provider: 'fused',
+        });
+      }
       Alert.alert('Location unavailable', MAP_NAVIGATE_MESSAGES.gps_unavailable);
       return false;
     }
@@ -2427,6 +2446,14 @@ export default function MapScreen({
         onMessage={handleWebMessage}
         onError={() => {
           setMapError('WebView failed to load the map');
+        }}
+        onRenderProcessGone={() => {
+          setMapReady(false);
+          setWebViewKey(k => k + 1);
+        }}
+        onContentProcessDidTerminate={() => {
+          setMapReady(false);
+          setWebViewKey(k => k + 1);
         }}
         javaScriptEnabled
         domStorageEnabled

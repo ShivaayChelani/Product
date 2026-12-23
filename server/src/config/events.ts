@@ -2,13 +2,17 @@ import { EventEmitter } from 'events';
 import { AuditAction } from '@prisma/client';
 import { auditService } from '../modules/audit/audit.service';
 import { notificationService } from '../modules/notifications/notification.service';
-import { cache, cacheKey } from './cache';
+import { cache } from './cache';
 import { prisma } from './database';
 import { logger } from './logger';
 import { withRetry } from '../utils/retry';
 
 export const eventBus = new EventEmitter();
 eventBus.setMaxListeners(50);
+
+function invalidatePlacesCaches(): void {
+  void cache.delPattern('places:');
+}
 
 export enum AppEvents {
   PLACE_CREATED = 'PLACE_CREATED',
@@ -44,6 +48,7 @@ eventBus.on(AppEvents.PLACE_CREATED, async (payload: {
 }) => {
   try {
     await withRetry(() => auditService.log(AuditAction.PLACE_CREATED, 'Place', payload.placeId, payload.actorId, payload.placeId, null, payload.data));
+    invalidatePlacesCaches();
   } catch (err) {
     logger.error({ err, payload }, 'Failed to handle PLACE_CREATED event');
   }
@@ -70,8 +75,7 @@ eventBus.on(AppEvents.PLACE_APPROVED, async (payload: {
         logger.warn({ err, placeId: payload.placeId }, 'Failed to send approval notification');
       });
     }
-    cache.delPattern(cacheKey('places', 'trending'));
-    cache.delPattern(cacheKey('places', 'hidden-gems'));
+    invalidatePlacesCaches();
   } catch (err) {
     logger.error({ err, payload }, 'Failed to handle PLACE_APPROVED event');
   }
@@ -116,8 +120,7 @@ eventBus.on(AppEvents.PLACE_REJECTED, async (payload: {
       });
     }
 
-    cache.delPattern(cacheKey('places', 'trending'));
-    cache.delPattern(cacheKey('places', 'hidden-gems'));
+    invalidatePlacesCaches();
   } catch (err) {
     logger.error({ err, payload }, 'Failed to handle PLACE_REJECTED event');
   }
@@ -130,9 +133,7 @@ eventBus.on(AppEvents.PLACE_UPDATED, async (payload: {
 }) => {
   try {
     await withRetry(() => auditService.log(AuditAction.PLACE_UPDATED, 'Place', payload.placeId, payload.actorId, payload.placeId, null, payload.data));
-    cache.delPattern(cacheKey('places', 'trending'));
-    cache.delPattern(cacheKey('places', 'hidden-gems'));
-    cache.delPattern(cacheKey('places', 'nearby'));
+    invalidatePlacesCaches();
   } catch (err) {
     logger.error({ err, payload }, 'Failed to handle PLACE_UPDATED event');
   }
@@ -145,8 +146,7 @@ eventBus.on(AppEvents.PLACE_DELETED, async (payload: {
 }) => {
   try {
     await auditService.log(AuditAction.PLACE_DELETED, 'Place', payload.placeId, payload.actorId, null, payload.previous, null);
-    cache.delPattern(cacheKey('places', 'trending'));
-    cache.delPattern(cacheKey('places', 'hidden-gems'));
+    invalidatePlacesCaches();
   } catch (err) {
     logger.error({ err, payload }, 'Failed to handle PLACE_DELETED event');
   }

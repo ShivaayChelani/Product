@@ -195,6 +195,7 @@ export default function HiddenGemsPage() {
 
   const handleReject = (sub: HiddenGemSubmission) => {
     const reason = prompt("Rejection reason (optional):");
+    if (reason === null) return;
     setConfirmDialog({
       open: true,
       title: "Reject Hidden Gem",
@@ -217,7 +218,9 @@ export default function HiddenGemsPage() {
   };
 
   const handleUnpublish = (sub: HiddenGemSubmission) => {
-    const reason = prompt("Unpublish reason (optional):") || undefined;
+    const input = prompt("Unpublish reason (optional):");
+    if (input === null) return;
+    const reason = input.trim() || undefined;
     setConfirmDialog({
       open: true,
       title: "Unpublish Hidden Gem",

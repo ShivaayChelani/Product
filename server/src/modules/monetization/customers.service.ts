@@ -93,11 +93,16 @@ export const customersService = {
 
   async exportCsv(userId: string) {
     const { data } = await this.forVendor(userId, { page: 1, limit: 10000 });
+    const csvCell = (val: unknown) => {
+      const s = String(val ?? '');
+      const safe = s.length > 0 && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return JSON.stringify(safe);
+    };
     const header = 'Name,Email,Visits,PalPoints,FirstVisit,LastVisit,Repeat';
     const rows = data.map((c: any) =>
       [
-        JSON.stringify(c.name || ''),
-        JSON.stringify(c.email || ''),
+        csvCell(c.name || ''),
+        csvCell(c.email || ''),
         c.visits || 0,
         c.palPointsRedeemed || 0,
         c.firstVisitAt || '',

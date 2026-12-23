@@ -71,11 +71,12 @@ export default function DeleteAccountScreen({ navigation }: { navigation?: any }
   };
 
   const performDelete = useCallback(async () => {
+    const requiresPassword = info?.hasPassword !== false;
     if (!reason) {
       setError('Select a reason for leaving');
       return;
     }
-    if (!password.trim()) {
+    if (requiresPassword && !password.trim()) {
       setError('Enter your password to confirm deletion');
       return;
     }
@@ -87,7 +88,7 @@ export default function DeleteAccountScreen({ navigation }: { navigation?: any }
     setError('');
     try {
       await authApi.deleteAccount({
-        password,
+        ...(password.trim() ? { password } : {}),
         confirmDeletion: true,
         reason,
         otp: otp.trim(),
@@ -96,11 +97,11 @@ export default function DeleteAccountScreen({ navigation }: { navigation?: any }
         { text: 'OK', onPress: () => void onLogout?.() },
       ]);
     } catch (err: any) {
-      setError(err?.message || 'Could not delete account. Check your password and code.');
+      setError(err?.message || 'Could not delete account. Check your details and code.');
     } finally {
       setLoading(false);
     }
-  }, [password, otp, reason, onLogout]);
+  }, [info?.hasPassword, password, otp, reason, onLogout]);
 
   const handleDelete = useCallback(() => {
     if (!info?.canSelfDelete) {
@@ -151,7 +152,11 @@ export default function DeleteAccountScreen({ navigation }: { navigation?: any }
             ))}
           </View>
 
-          <SettingsPasswordField label="Confirm password" value={password} onChangeText={setPassword} placeholder="Current password" />
+          {info?.hasPassword !== false ? (
+            <SettingsPasswordField label="Confirm password" value={password} onChangeText={setPassword} placeholder="Current password" />
+          ) : (
+            <Text style={styles.cardLine}>Signed in with Google or Apple. Verify ownership using the email code below.</Text>
+          )}
 
           <Text style={styles.label}>Email verification</Text>
           <View style={styles.otpRow}>
