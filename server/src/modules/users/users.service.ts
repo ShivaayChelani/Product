@@ -25,6 +25,7 @@ import {
   collectUserOwnedMediaAssets,
   purgeUserMediaAssets,
 } from '../upload/media-cleanup.service';
+import { cleanupUnlinkedUserRecords } from '../../shared/services/accountDeletionCleanup';
 
 /** Vendor/creator statuses that still need admin attention in the users list. */
 const ATTENTION_VENDOR_STATUSES: VendorStatus[] = [
@@ -392,6 +393,7 @@ export const usersService = {
         where: { reviewedBy: id },
         data: { reviewedBy: null },
       });
+      await cleanupUnlinkedUserRecords(tx, id);
       await tx.user.delete({ where: { id } });
     });
 

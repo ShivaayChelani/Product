@@ -35,6 +35,7 @@ import {
   collectUserOwnedMediaAssets,
   purgeUserMediaAssets,
 } from '../upload/media-cleanup.service';
+import { cleanupUnlinkedUserRecords } from '../../shared/services/accountDeletionCleanup';
 import { verifyGoogleIdToken } from './googleIdentity';
 import { resolveGoogleAccount } from './googleAccountResolution';
 import {
@@ -1171,6 +1172,7 @@ export const authService = {
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      await cleanupUnlinkedUserRecords(tx, userId);
       await tx.user.delete({ where: { id: userId } });
     }, { maxWait: 10_000, timeout: 20_000 });
 

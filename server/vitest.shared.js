@@ -197,6 +197,7 @@ export const UNIT_TEST_FILES = [
   'src/__tests__/iap-hardening.unit.test.ts',
   'src/__tests__/phase2-security-regressions.unit.test.ts',
   'src/__tests__/master-update-cache.unit.test.ts',
+  'src/__tests__/account-deletion-cleanup.unit.test.ts',
 ];
 
 export const E2E_TEST_GLOB = 'src/__tests__/**/*.integration.test.ts';
