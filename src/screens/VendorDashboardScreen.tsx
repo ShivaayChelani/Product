@@ -13,6 +13,7 @@ import {
 import { useDataContext } from '../context/DataContext';
 import { useUserContext } from '../context/UserContext';
 import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { notificationService } from '../services/notificationService';
 import { InAppNotification } from '../services/api/notifications';
 import { vendorsApi } from '../services/api/vendors';
@@ -1710,38 +1711,40 @@ export default function VendorDashboardScreen({
             </View>
           </View>
 
-          {/* Upgrade & Grow Banner */}
-          <View style={s.sectionWrap}>
-            <View style={s.upgradeBannerCard}>
-              <MaterialCommunityIcons
-                name="clipboard-check-outline"
-                size={64}
-                color="rgba(183,121,31,0.12)"
-                style={s.upgradeBannerArt}
-              />
-              <View style={s.upgradeBannerBadge}>
-                <Text style={s.upgradeBannerBadgeText}>UPGRADE & GROW</Text>
-              </View>
-              <View style={s.upgradeBannerHeaderRow}>
-                <View style={s.upgradeBannerIconCircle}>
-                  <MaterialCommunityIcons name="crown" size={20} color="#111111" />
+          {/* Upgrade & Grow Banner (hidden unless store-compliant IAP is linked) */}
+          {isDigitalPurchaseAvailableInApp() ? (
+            <View style={s.sectionWrap}>
+              <View style={s.upgradeBannerCard}>
+                <MaterialCommunityIcons
+                  name="clipboard-check-outline"
+                  size={64}
+                  color="rgba(183,121,31,0.12)"
+                  style={s.upgradeBannerArt}
+                />
+                <View style={s.upgradeBannerBadge}>
+                  <Text style={s.upgradeBannerBadgeText}>UPGRADE & GROW</Text>
                 </View>
-                <Text style={s.upgradeBannerTitle}>Unlock more features and grow your business</Text>
+                <View style={s.upgradeBannerHeaderRow}>
+                  <View style={s.upgradeBannerIconCircle}>
+                    <MaterialCommunityIcons name="crown" size={20} color="#111111" />
+                  </View>
+                  <Text style={s.upgradeBannerTitle}>Unlock more features and grow your business</Text>
+                </View>
+                <Text style={s.upgradeBannerBody}>
+                  Upgrade your plan and get more visibility, offers, Moments, analytics and rewards.
+                </Text>
+                <TouchableOpacity
+                  style={s.upgradeBannerBtn}
+                  onPress={() => navigation.navigate('VendorSubscription')}
+                  activeOpacity={0.85}
+                  accessibilityLabel="View subscription plans"
+                >
+                  <Text style={s.upgradeBannerBtnText}>View Subscription Plans</Text>
+                  <Feather name="chevron-right" size={14} color="#F7F6F1" />
+                </TouchableOpacity>
               </View>
-              <Text style={s.upgradeBannerBody}>
-                Upgrade your plan and get more visibility, offers, Moments, analytics and rewards.
-              </Text>
-              <TouchableOpacity
-                style={s.upgradeBannerBtn}
-                onPress={() => navigation.navigate('VendorSubscription')}
-                activeOpacity={0.85}
-                accessibilityLabel="View subscription plans"
-              >
-                <Text style={s.upgradeBannerBtnText}>View Subscription Plans</Text>
-                <Feather name="chevron-right" size={14} color="#F7F6F1" />
-              </TouchableOpacity>
             </View>
-          </View>
+          ) : null}
 
           {/* Recent Activity */}
           <View style={s.sectionWrap}>

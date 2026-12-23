@@ -16,6 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { UserProfile } from '../types';
 import { useSidebarWidth } from '../design/responsive';
 import { useUserContext } from '../context/UserContext';
+import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { runAfterDrawerClose } from '../utils/runAfterDrawerClose';
 import { formatCreatorHandle } from '../utils/creatorHandle';
 
@@ -124,6 +126,9 @@ export default function CreatorStudioSidebar({
   const sidebarW = useSidebarWidth();
   const slideAnim = useRef(new Animated.Value(-sidebarW)).current;
   const { confirmLogout } = useUserContext();
+  const { entitlements } = useEntitlements();
+  const canPurchaseInApp = isDigitalPurchaseAvailableInApp();
+  const hasCreatorSub = String(entitlements?.creatorMembership?.status || '').toUpperCase() === 'ACTIVE';
 
   useEffect(() => {
     Animated.timing(slideAnim, {
@@ -161,12 +166,14 @@ export default function CreatorStudioSidebar({
           subtitle: 'Explore as a traveler',
           onPress: onSwitchToUser,
         },
-        {
-          icon: 'card-outline',
-          label: 'Subscription',
-          subtitle: 'Plans, billing & upgrades',
-          onPress: onNavigateSubscription,
-        },
+        ...(canPurchaseInApp || hasCreatorSub
+          ? [{
+              icon: 'card-outline',
+              label: 'Subscription',
+              subtitle: canPurchaseInApp ? 'Plans, billing & upgrades' : 'Active plan & receipts',
+              onPress: onNavigateSubscription,
+            }]
+          : []),
         {
           icon: 'notifications-outline',
           label: 'Notifications',

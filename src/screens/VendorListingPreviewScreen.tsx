@@ -7,6 +7,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { vendorsApi } from '../services/api/vendors';
 import { useBottomSafePadding } from '../design/responsive';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 
 const C = {
   bg: '#F7F6F1',
@@ -77,10 +78,16 @@ export default function VendorListingPreviewScreen({ onBack }: { onBack?: () => 
               {!preview?.isLive ? (
                 <View style={styles.banner}>
                   <Text style={styles.bannerTitle}>{preview?.banner?.title || 'Your listing is not live yet.'}</Text>
-                  <Text style={styles.bannerBody}>{preview?.banner?.body || 'Subscribe to a vendor plan to appear on the PalSafar map.'}</Text>
-                  <TouchableOpacity style={styles.cta} onPress={() => navigation.navigate('VendorSubscription')}>
-                    <Text style={styles.ctaText}>View Plans</Text>
-                  </TouchableOpacity>
+                  <Text style={styles.bannerBody}>
+                    {isDigitalPurchaseAvailableInApp()
+                      ? (preview?.banner?.body || 'Subscribe to a vendor plan to appear on the PalSafar map.')
+                      : 'Your listing is currently inactive in this preview.'}
+                  </Text>
+                  {isDigitalPurchaseAvailableInApp() ? (
+                    <TouchableOpacity style={styles.cta} onPress={() => navigation.navigate('VendorSubscription')}>
+                      <Text style={styles.ctaText}>View Plans</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               ) : null}
 

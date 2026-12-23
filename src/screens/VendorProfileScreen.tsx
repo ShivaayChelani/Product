@@ -15,6 +15,8 @@ import { VENDOR_CATEGORY_EMOJI } from '../data/vendors';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useDataContext } from '../context/DataContext';
 import { useUserContext } from '../context/UserContext';
+import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import Geolocation from 'react-native-geolocation-service';
 import { useVendorScreenInsets, VendorUI } from '../design/vendorLayout';
 import ProfileModeSwitcher from '../components/ProfileModeSwitcher';
@@ -89,6 +91,11 @@ export default function VendorProfileScreen({
 }) {
   const { updateVendorProfile, currentVendor, vendorOffers } = useDataContext();
   const { user, setUser, setActiveMode, isGuest } = useUserContext();
+  const { entitlements } = useEntitlements();
+  const canPurchaseInApp = isDigitalPurchaseAvailableInApp();
+  const hasVendorPlan =
+    entitlements?.vendorListing?.status === 'ACTIVE' ||
+    entitlements?.vendorSubscription?.status === 'ACTIVE';
   const { effectivePosition } = useLocationContext();
   const insets = useSafeAreaInsets();
   const contentPadBottom = useBottomSafePadding(24);
@@ -1020,7 +1027,9 @@ export default function VendorProfileScreen({
                 </Text>
                 {[
                   { icon: 'people-outline', label: 'Customers', route: 'VendorCustomers' as const },
-                  { icon: 'card-outline', label: 'Subscription & billing', route: 'VendorSubscription' as const },
+                  ...(canPurchaseInApp || hasVendorPlan
+                    ? [{ icon: 'card-outline', label: 'Subscription & billing', route: 'VendorSubscription' as const }]
+                    : []),
                   { icon: 'receipt-outline', label: 'Billing history', route: 'BillingHistory' as const },
                   { icon: 'create-outline', label: 'Business settings', route: 'VendorSettings' as const },
                   { icon: 'notifications-outline', label: 'Notifications', route: 'Notifications' as const },

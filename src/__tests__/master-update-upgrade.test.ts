@@ -34,14 +34,14 @@ describe('Master Update 1.1.5: version parity, offline integrity & iOS checkout 
     expect(APP_BUNDLE_ID).toBe('com.palsasafar');
     expect(APP_VERSION).toBe('1.1.5');
     expect(pkg.version).toBe('1.1.5');
-    expect(APP_BUILD).toBe(Platform.OS === 'ios' ? '8' : '11');
+    expect(APP_BUILD).toBe(Platform.OS === 'ios' ? '9' : '12');
 
     expect(buildGradle).toContain('applicationId "com.palsasafar"');
-    expect(buildGradle).toContain('versionCode 11');
+    expect(buildGradle).toContain('versionCode 12');
     expect(buildGradle).toContain('versionName "1.1.5"');
 
     expect(pbxproj).toContain('MARKETING_VERSION = 1.1.5;');
-    expect(pbxproj).toContain('CURRENT_PROJECT_VERSION = 8;');
+    expect(pbxproj).toContain('CURRENT_PROJECT_VERSION = 9;');
   });
 
   it('hydrates legacy 1.1.x AsyncStorage user progress without losing PalPoints or visited spots', async () => {
@@ -91,12 +91,41 @@ describe('Master Update 1.1.5: version parity, offline integrity & iOS checkout 
     expect(syncService.getQueue().some((a) => a.dedupeKey === 'SAVE_PLACE:place-keep-401')).toBe(false);
   });
 
-  it('blocks RazorpayCheckoutScreen from loading WebView checkout on iOS at the screen boundary', () => {
+  it('blocks RazorpayCheckoutScreen from loading digital subscription WebView on both iOS and Android when native billing is unlinked', () => {
     const src = fs.readFileSync(
       path.resolve(__dirname, '..', 'screens', 'RazorpayCheckoutScreen.tsx'),
       'utf8',
     );
-    expect(src).toMatch(/if\s*\(\s*Platform\.OS\s*===\s*'ios'\s*\)/);
-    expect(src).toContain('External web checkout is disabled on iOS');
+    expect(src).toMatch(/isDigitalPurchaseAvailableInApp\(\)/);
+    expect(src).toContain('In-app digital subscription purchases are currently disabled in this version');
+  });
+
+  it('hides non-compliant digital subscription upgrade CTAs across entry points while keeping existing subscriber access intact', () => {
+    const root = path.resolve(__dirname, '..');
+    const gatedScreens = [
+      'screens/ProfileScreen.tsx',
+      'screens/PremiumUpgradeScreen.tsx',
+      'screens/VendorSubscriptionScreen.tsx',
+      'screens/CreatorSubscriptionScreen.tsx',
+      'screens/VendorDashboardScreen.tsx',
+      'screens/VendorListingPreviewScreen.tsx',
+      'screens/VendorStudioProfileScreen.tsx',
+      'screens/VendorProfileScreen.tsx',
+      'screens/CreatorStudioProfileScreen.tsx',
+      'screens/CreateOfferScreen.tsx',
+      'screens/CreateVendorReelScreen.tsx',
+      'screens/CollaborationRequestScreen.tsx',
+      'features/travelSocial/screens/ViewCreatorProfileScreen.tsx',
+      'components/HomeSidebar.tsx',
+      'components/CreatorStudioSidebar.tsx',
+      'components/VendorWorkspaceSidebar.tsx',
+    ];
+    for (const rel of gatedScreens) {
+      const src = fs.readFileSync(path.join(root, rel), 'utf8');
+      expect(src).toMatch(/isDigitalPurchaseAvailableInApp/);
+    }
+    const premiumSrc = fs.readFileSync(path.join(root, 'screens', 'PremiumUpgradeScreen.tsx'), 'utf8');
+    expect(premiumSrc).not.toMatch(/Secure checkout powered by Razorpay/i);
+    expect(premiumSrc).toContain('BillingHistory');
   });
 });

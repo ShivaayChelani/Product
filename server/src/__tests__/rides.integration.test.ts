@@ -1,7 +1,9 @@
 import request from 'supertest';
 import app from '../app';
+import { prisma } from '../config/database';
 
 describe('Rides API (deeplink-only)', () => {
+  const createdRequestIds: string[] = [];
   const body = {
     pickupLatitude: 28.6139,
     pickupLongitude: 77.209,
@@ -9,6 +11,13 @@ describe('Rides API (deeplink-only)', () => {
     destinationLongitude: 77.391,
     destinationAddress: 'Test Destination',
   };
+
+  afterAll(async () => {
+    if (createdRequestIds.length > 0) {
+      await prisma.rideHistory.deleteMany({ where: { requestId: { in: createdRequestIds } } }).catch(() => {});
+      await prisma.rideRequest.deleteMany({ where: { id: { in: createdRequestIds } } }).catch(() => {});
+    }
+  });
 
   describe('GET /api/v1/rides/providers', () => {
     it('returns providers without fare or route fields', async () => {
@@ -36,12 +45,13 @@ describe('Rides API (deeplink-only)', () => {
         .post('/api/v1/rides/open')
         .send({ provider: 'uber', ...body });
 
-      expect([200, 500]).toContain(res.status);
-      if (res.status === 200) {
-        expect(res.body.data.deepLink).toContain('uber://');
-        expect(res.body.data.playStore).toBeTruthy();
-        expect(res.body.data.fare).toBeUndefined();
-      }
+      expect(res.status).toBe(200);
+      expect(res.body.data.deepLink).toContain('uber://');
+      expect(res.body.data.playStore).toBeTruthy();
+      expect(res.body.data.requestId).toBeTruthy();
+      expect(res.body.data.requestId).not.toBe('ephemeral');
+      createdRequestIds.push(res.body.data.requestId);
+      expect(res.body.data.fare).toBeUndefined();
     });
 
     it('rejects invalid provider', async () => {

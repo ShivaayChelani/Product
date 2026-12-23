@@ -12,8 +12,10 @@ export type StoreBillingCapabilities = {
 };
 
 /**
- * Reports native billing readiness for App Store (3.1.1) and Google Play Payments policy.
- * On iOS, external Razorpay WebView checkout for digital features is disallowed by Guideline 3.1.1.
+ * Reports native billing readiness for App Store (Guideline 3.1.1 / 3.1.3) and
+ * Google Play Payments policy.
+ * When native StoreKit (iOS) or Google Play Billing (Android) is not linked, in-app
+ * digital subscription purchases and external payment links must stay hidden.
  */
 export function getStoreBillingCapabilities(): StoreBillingCapabilities {
   if (Platform.OS === 'ios') {
@@ -23,7 +25,7 @@ export function getStoreBillingCapabilities(): StoreBillingCapabilities {
       androidPlayBillingLinked: false,
       allowWebCheckoutInApp: false,
       complianceNote:
-        'Digital plans on iOS must use Apple In-App Purchase (StoreKit). External web checkout is disabled on iOS.',
+        'Digital purchases on iOS are hidden until native Apple In-App Purchase (StoreKit) is linked.',
     };
   }
 
@@ -31,27 +33,37 @@ export function getStoreBillingCapabilities(): StoreBillingCapabilities {
     platform: Platform.OS,
     iosStoreKitLinked: false,
     androidPlayBillingLinked: false,
-    allowWebCheckoutInApp: true,
+    allowWebCheckoutInApp: false,
     complianceNote:
-      'Android release builds require Google Play Billing (or enrolled India User Choice Billing with Play Billing co-existence) prior to Play Store production launch.',
+      'Digital purchases on Android are hidden until Google Play Billing (or enrolled India User Choice Billing) is linked.',
   };
 }
 
 /**
+ * True only when the running platform has a store-compliant native IAP SDK linked
+ * for digital subscriptions/features.
+ */
+export function isDigitalPurchaseAvailableInApp(): boolean {
+  const caps = getStoreBillingCapabilities();
+  return Platform.OS === 'ios' ? caps.iosStoreKitLinked : caps.androidPlayBillingLinked;
+}
+
+/**
  * Guard in-app digital subscription checkouts against store policy violations.
- * Returns false when checkout was handled/blocked by platform policy (e.g. iOS Guideline 3.1.1).
+ * Returns false on both Android and iOS while native store billing is unlinked.
  */
 export async function ensurePlatformCheckoutAllowed(options: {
   audience: DigitalPlanAudience;
   onRefreshEntitlements?: () => Promise<void>;
 }): Promise<boolean> {
-  if (Platform.OS !== 'ios') {
+  if (isDigitalPurchaseAvailableInApp()) {
     return true;
   }
 
+  const storeName = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
   Alert.alert(
-    'Apple In-App Purchase Required',
-    'Digital subscriptions on iOS must be completed via Apple In-App Purchase (StoreKit). This build does not have native StoreKit product IDs linked yet.',
+    'Purchases Unavailable',
+    `New digital subscriptions cannot be purchased in this ${storeName} release. Existing active subscribers retain full access.`,
     [
       {
         text: 'Refresh Status',

@@ -7,6 +7,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import { monetizationApi } from '../services/api/monetization';
 import { parseJsonObject } from '../utils/safeJson';
 import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 
 type Props = {
   onBack?: () => void;
@@ -19,11 +20,13 @@ type Props = {
   currency?: string;
   prefillEmail?: string;
   prefillName?: string;
+  purchaseKind?: 'DIGITAL_SUBSCRIPTION' | 'REAL_WORLD_SERVICE';
 };
 
 /**
- * Razorpay Checkout via WebView. On success, verifies signature with the server
- * before activating any subscription entitlement.
+ * Razorpay Checkout via WebView.
+ * Strictly restricted to real-world/physical travel services; digital subscriptions
+ * are blocked whenever compliant native store billing (Play Billing / StoreKit) is unlinked.
  */
 export default function RazorpayCheckoutScreen({
   onBack,
@@ -36,6 +39,7 @@ export default function RazorpayCheckoutScreen({
   currency = 'INR',
   prefillEmail,
   prefillName,
+  purchaseKind = 'DIGITAL_SUBSCRIPTION',
 }: Props) {
   const insets = useSafeAreaInsets();
   const contentPadBottom = useBottomSafePadding(24);
@@ -142,20 +146,24 @@ rzp.open();
     }
   };
 
-  if (Platform.OS === 'ios') {
+  const isDigitalBlocked =
+    Platform.OS === 'ios' ||
+    (purchaseKind !== 'REAL_WORLD_SERVICE' && !isDigitalPurchaseAvailableInApp());
+
+  if (isDigitalBlocked) {
     return (
       <View style={[styles.safe, { paddingBottom: contentPadBottom }]}>
         <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) }]}>
           <TouchableOpacity onPress={onBack} style={styles.back}>
             <Icon name="close" size={22} color="#000000" />
           </TouchableOpacity>
-          <Text style={styles.title}>In-App Purchase Required</Text>
+          <Text style={styles.title}>Checkout Unavailable</Text>
           <View style={{ width: 40 }} />
         </View>
         <View style={styles.center}>
           <Icon name="card-outline" size={40} color="#111111" />
           <Text style={[styles.hint, { textAlign: 'center', paddingHorizontal: 24 }]}>
-            External web checkout is disabled on iOS. Digital subscriptions require Apple In-App Purchase.
+            In-app digital subscription purchases are currently disabled in this version. Existing subscribers retain full access.
           </Text>
           <TouchableOpacity onPress={onBack} style={[styles.back, { width: 'auto', paddingHorizontal: 20 }]}>
             <Text style={styles.title}>Go Back</Text>

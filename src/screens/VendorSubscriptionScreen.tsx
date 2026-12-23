@@ -6,7 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { monetizationApi } from '../services/api/monetization';
-import { ensurePlatformCheckoutAllowed } from '../services/iapBilling';
+import { ensurePlatformCheckoutAllowed, isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { useEntitlements } from '../context/EntitlementContext';
 import { useUserContext } from '../context/UserContext';
 import { useBottomSafePadding } from '../design/responsive';
@@ -56,6 +56,7 @@ export default function VendorSubscriptionScreen({ onBack }: { onBack?: () => vo
   const { entitlements, refreshEntitlements } = useEntitlements();
   const insets = useSafeAreaInsets();
   const contentPadBottom = useBottomSafePadding(24);
+  const canPurchaseInApp = isDigitalPurchaseAvailableInApp();
   const [plans, setPlans] = useState<SubscriptionPlanClient[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,15 +72,19 @@ export default function VendorSubscriptionScreen({ onBack }: { onBack?: () => vo
     setError(null);
     try {
       await refreshEntitlements();
-      const data = await monetizationApi.listPlans('VENDOR');
-      const launchSlugs = new Set(['vendor-starter', 'vendor-growth', 'vendor-unlimited']);
-      setPlans(sortPlans((Array.isArray(data) ? data : []).filter((p) => launchSlugs.has(p.slug))));
+      if (canPurchaseInApp) {
+        const data = await monetizationApi.listPlans('VENDOR');
+        const launchSlugs = new Set(['vendor-starter', 'vendor-growth', 'vendor-unlimited']);
+        setPlans(sortPlans((Array.isArray(data) ? data : []).filter((p) => launchSlugs.has(p.slug))));
+      } else {
+        setPlans([]);
+      }
     } catch (e: any) {
       setError(e?.message || 'Could not load vendor plans');
     } finally {
       setLoading(false);
     }
-  }, [refreshEntitlements]);
+  }, [refreshEntitlements, canPurchaseInApp]);
 
   useEffect(() => { load(); }, [load]);
   useFocusEffect(useCallback(() => { void refreshEntitlements(); }, [refreshEntitlements]));
@@ -222,48 +227,69 @@ export default function VendorSubscriptionScreen({ onBack }: { onBack?: () => vo
             </View>
           ) : null}
 
-          <Text style={styles.sectionTitle}>Available Plans</Text>
-          {plans.length === 0 ? (
-            <Text style={styles.muted}>No vendor plans published yet. Ask an admin to activate Starter, Growth, or Unlimited.</Text>
-          ) : plans.map((plan) => {
-            const price = monthlyPrice(plan);
-            const highlight = planHighlightLabel(plan);
-            const isCurrent = sub?.planId === plan.id || listing?.planId === plan.id;
-            const offers = limitOf(plan, 'maxOffers');
-            const reels = limitOf(plan, 'maxReels');
-            return (
-              <View key={plan.id} style={[styles.planCard, isCurrent && styles.planCardCurrent, highlight === 'MOST POPULAR' && !isCurrent && styles.planCardFeatured]}>
-                {isCurrent ? (
-                  <View style={styles.currentBadge}><Text style={styles.currentBadgeText}>CURRENT PLAN</Text></View>
-                ) : highlight ? (
-                  <View style={styles.popularBadge}><Text style={styles.popularBadgeText}>{highlight}</Text></View>
-                ) : null}
-                <Text style={styles.planName}>{plan.name.toUpperCase()}</Text>
-                {price ? (
-                  <Text style={styles.price}>
-                    {formatInr(price.amountPaise)}
-                    <Text style={styles.pricePeriod}> / month</Text>
-                  </Text>
-                ) : null}
-                <ConfirmRow text="Business map listing" />
-                <ConfirmRow text={offers.unlimited ? 'Unlimited offers' : `${offers.value} active offer${offers.value === 1 ? '' : 's'}`} />
-                <ConfirmRow text={reels.unlimited ? 'Unlimited Moments' : `${reels.value} Moment${reels.value === 1 ? '' : 's'} / month`} />
-                {isCurrent ? (
-                  <View style={[styles.cta, styles.ctaDisabled]}><Text style={styles.ctaText}>Current Plan</Text></View>
-                ) : (
-                  <TouchableOpacity
-                    disabled={busy}
-                    style={[styles.cta, busy && styles.ctaDisabled]}
-                    onPress={() => setConfirming(plan)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Choose ${plan.name}`}
-                  >
-                    <Text style={styles.ctaText}>Choose {plan.name}</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            );
-          })}
+          {canPurchaseInApp ? (
+            <>
+              <Text style={styles.sectionTitle}>Available Plans</Text>
+              {plans.length === 0 ? (
+                <Text style={styles.muted}>No vendor plans published yet. Ask an admin to activate Starter, Growth, or Unlimited.</Text>
+              ) : plans.map((plan) => {
+                const price = monthlyPrice(plan);
+                const highlight = planHighlightLabel(plan);
+                const isCurrent = sub?.planId === plan.id || listing?.planId === plan.id;
+                const offers = limitOf(plan, 'maxOffers');
+                const reels = limitOf(plan, 'maxReels');
+                return (
+                  <View key={plan.id} style={[styles.planCard, isCurrent && styles.planCardCurrent, highlight === 'MOST POPULAR' && !isCurrent && styles.planCardFeatured]}>
+                    {isCurrent ? (
+                      <View style={styles.currentBadge}><Text style={styles.currentBadgeText}>CURRENT PLAN</Text></View>
+                    ) : highlight ? (
+                      <View style={styles.popularBadge}><Text style={styles.popularBadgeText}>{highlight}</Text></View>
+                    ) : null}
+                    <Text style={styles.planName}>{plan.name.toUpperCase()}</Text>
+                    {price ? (
+                      <Text style={styles.price}>
+                        {formatInr(price.amountPaise)}
+                        <Text style={styles.pricePeriod}> / month</Text>
+                      </Text>
+                    ) : null}
+                    <ConfirmRow text="Business map listing" />
+                    <ConfirmRow text={offers.unlimited ? 'Unlimited offers' : `${offers.value} active offer${offers.value === 1 ? '' : 's'}`} />
+                    <ConfirmRow text={reels.unlimited ? 'Unlimited Moments' : `${reels.value} Moment${reels.value === 1 ? '' : 's'} / month`} />
+                    {isCurrent ? (
+                      <View style={[styles.cta, styles.ctaDisabled]}><Text style={styles.ctaText}>Current Plan</Text></View>
+                    ) : (
+                      <TouchableOpacity
+                        disabled={busy}
+                        style={[styles.cta, busy && styles.ctaDisabled]}
+                        onPress={() => setConfirming(plan)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Choose ${plan.name}`}
+                      >
+                        <Text style={styles.ctaText}>Choose {plan.name}</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                );
+              })}
+            </>
+          ) : (
+            <View style={styles.usageCard}>
+              <Text style={styles.sectionLabel}>Subscription access</Text>
+              <Text style={styles.muted}>
+                {isActive
+                  ? 'Your active vendor plan benefits remain active. You can view invoices in Billing History.'
+                  : 'New plan purchases are not available in this version.'}
+              </Text>
+              <TouchableOpacity
+                style={styles.cta}
+                onPress={() => navigation.navigate('BillingHistory')}
+                accessibilityRole="button"
+                accessibilityLabel="Billing history"
+              >
+                <Text style={styles.ctaText}>View Billing History</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </ScrollView>
       )}
     </SafeAreaView>

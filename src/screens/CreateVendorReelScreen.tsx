@@ -27,6 +27,7 @@ import { detectReelMediaKind, isStaticImageUrl } from '../services/reels/reelMed
 import { navigateToWorkspaceHome } from '../navigation/workspaceHome';
 import { useUserContext } from '../context/UserContext';
 import { useDataContext } from '../context/DataContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 
 interface CreateVendorReelScreenProps {
   onBack: () => void;
@@ -145,10 +146,14 @@ export default function CreateVendorReelScreen({ onBack }: CreateVendorReelScree
       submitLockRef.current = false;
       setUploading(false);
       if (e?.status === 403 || e?.code === 'PLAN_LIMIT_REACHED') {
-        Alert.alert('Upgrade plan', e?.message || 'Your plan does not allow more Moments this month.', [
-          { text: 'Not now', style: 'cancel' },
-          { text: 'Upgrade Plan', onPress: () => navigation.navigate('VendorSubscription') },
-        ]);
+        if (isDigitalPurchaseAvailableInApp()) {
+          Alert.alert('Upgrade plan', e?.message || 'Your plan does not allow more Moments this month.', [
+            { text: 'Not now', style: 'cancel' },
+            { text: 'Upgrade Plan', onPress: () => navigation.navigate('VendorSubscription') },
+          ]);
+        } else {
+          Alert.alert('Limit reached', e?.message || 'Your current monthly Moment limit has been reached.');
+        }
       } else {
         Alert.alert('Couldn\'t publish your Moment', e?.message || 'Please check your connection and try again.', [
           { text: 'Try Again', style: 'cancel' }

@@ -17,6 +17,8 @@ import { PalPointsIcon } from './PalPointsIcon';
 import type { UserProfile, VendorBusiness } from '../types';
 import { useSidebarWidth } from '../design/responsive';
 import { useUserContext } from '../context/UserContext';
+import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { runAfterDrawerClose } from '../utils/runAfterDrawerClose';
 
 const C = {
@@ -128,6 +130,11 @@ export default function VendorWorkspaceSidebar({
   const insets = useSafeAreaInsets();
   const sidebarW = useSidebarWidth();
   const { confirmLogout } = useUserContext();
+  const { entitlements } = useEntitlements();
+  const canPurchaseInApp = isDigitalPurchaseAvailableInApp();
+  const hasVendorSub =
+    entitlements?.vendorListing?.status === 'ACTIVE' ||
+    entitlements?.vendorSubscription?.status === 'ACTIVE';
   const slideAnim = useRef(new Animated.Value(-sidebarW)).current;
 
   useEffect(() => {
@@ -180,11 +187,13 @@ export default function VendorWorkspaceSidebar({
           label: 'Switch to Tourist Mode',
           onPress: onSwitchToUser,
         },
-        {
-          icon: 'card-outline',
-          label: 'Subscription',
-          onPress: onNavigateSubscription,
-        },
+        ...(canPurchaseInApp || hasVendorSub
+          ? [{
+              icon: 'card-outline',
+              label: 'Subscription',
+              onPress: onNavigateSubscription,
+            }]
+          : []),
         {
           icon: 'settings-outline',
           label: 'Business Settings',

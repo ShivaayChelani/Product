@@ -6,7 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { monetizationApi } from '../services/api/monetization';
-import { ensurePlatformCheckoutAllowed } from '../services/iapBilling';
+import { ensurePlatformCheckoutAllowed, isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { useEntitlements } from '../context/EntitlementContext';
 import { useUserContext } from '../context/UserContext';
 import { useBottomSafePadding } from '../design/responsive';
@@ -65,6 +65,7 @@ export default function CreatorSubscriptionScreen({ onBack }: { onBack?: () => v
   const { entitlements, refreshEntitlements } = useEntitlements();
   const insets = useSafeAreaInsets();
   const contentPadBottom = useBottomSafePadding(24);
+  const canPurchaseInApp = isDigitalPurchaseAvailableInApp();
   const [plans, setPlans] = useState<SubscriptionPlanClient[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -79,14 +80,18 @@ export default function CreatorSubscriptionScreen({ onBack }: { onBack?: () => v
     setError(null);
     try {
       await refreshEntitlements();
-      const data = await monetizationApi.listPlans('CREATOR');
-      setPlans(sortPlans(unwrapPlans(data)));
+      if (canPurchaseInApp) {
+        const data = await monetizationApi.listPlans('CREATOR');
+        setPlans(sortPlans(unwrapPlans(data)));
+      } else {
+        setPlans([]);
+      }
     } catch (e: any) {
       setError(e?.message || 'Could not load creator plans');
     } finally {
       setLoading(false);
     }
-  }, [refreshEntitlements]);
+  }, [refreshEntitlements, canPurchaseInApp]);
 
   useEffect(() => { load(); }, [load]);
   useFocusEffect(useCallback(() => { void refreshEntitlements(); }, [refreshEntitlements]));
@@ -196,24 +201,46 @@ export default function CreatorSubscriptionScreen({ onBack }: { onBack?: () => v
             </View>
           ))}
 
-          <Text style={styles.section}>Choose a plan</Text>
-          {plans.length === 0 ? (
+          {canPurchaseInApp ? (
+            <>
+              <Text style={styles.section}>Choose a plan</Text>
+              {plans.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Icon name="sparkles-outline" size={28} color={C.gold} />
+                  <Text style={styles.emptyTitle}>Plans coming soon</Text>
+                  <Text style={styles.emptyCopy}>
+                    Creator Pro plans are set by PalSafar admin. Check billing history or try again shortly.
+                  </Text>
+                </View>
+              ) : plans.map((plan) => (
+                <CreatorPlanCard
+                  key={plan.id}
+                  plan={plan}
+                  busy={busy}
+                  onCheckout={checkout}
+                  isCurrent={membership?.planId === plan.id}
+                />
+              ))}
+            </>
+          ) : (
             <View style={styles.emptyCard}>
-              <Icon name="sparkles-outline" size={28} color={C.gold} />
-              <Text style={styles.emptyTitle}>Plans coming soon</Text>
-              <Text style={styles.emptyCopy}>
-                Creator Pro plans are set by PalSafar admin. Check billing history or try again shortly.
+              <Icon name="receipt-outline" size={28} color={C.gold} />
+              <Text style={styles.emptyTitle}>
+                {isActive ? 'Creator Membership Active' : 'Purchases Unavailable'}
               </Text>
+              <Text style={styles.emptyCopy}>
+                {isActive
+                  ? 'Your active Creator benefits remain intact. View receipts in Billing History.'
+                  : 'New creator plan upgrades are not available in this version.'}
+              </Text>
+              <TouchableOpacity
+                style={styles.btn}
+                onPress={() => navigation.navigate('BillingHistory')}
+              >
+                <Text style={styles.btnText}>View Billing History</Text>
+              </TouchableOpacity>
             </View>
-          ) : plans.map((plan) => (
-            <CreatorPlanCard
-              key={plan.id}
-              plan={plan}
-              busy={busy}
-              onCheckout={checkout}
-              isCurrent={membership?.planId === plan.id}
-            />
-          ))}
+          )}
         </ScrollView>
       )}
     </SafeAreaView>

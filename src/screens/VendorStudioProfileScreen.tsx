@@ -20,6 +20,8 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import { PalPointsIcon } from '../components/PalPointsIcon';
 import { useDataContext } from '../context/DataContext';
 import { useUserContext } from '../context/UserContext';
+import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { redemptionsApi, vendorsApi } from '../services/api';
 import { DEV_FLAGS } from '../config/devFlags';
 import { useVendorScreenInsets } from '../design/vendorLayout';
@@ -89,6 +91,8 @@ export default function VendorStudioProfileScreen() {
   const contentPadBottom = vendorInsets.scrollPadBottom + 60;
   const { currentVendor, redemptions, vendorOffers, refreshVendorData, logoutVendor } = useDataContext();
   const { user, onLogout, setActiveMode } = useUserContext();
+  const { entitlements } = useEntitlements();
+  const canPurchaseInApp = isDigitalPurchaseAvailableInApp();
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -189,10 +193,14 @@ export default function VendorStudioProfileScreen() {
   const activeOffers = vendorOffers.filter((o: any) => o.isActive).length;
   const coverUri = (vendor as any)?.coverImageUrl || vendor?.imageUrl || null;
   const logoUri = vendor?.imageUrl || null;
-  const isPremium = String((vendor as any)?.subscriptionTier || (vendor as any)?.plan || '')
-    .toLowerCase()
-    .includes('premium')
-    || String((vendor as any)?.subscriptionStatus || '').toLowerCase() === 'active';
+  const hasActiveVendorPlan =
+    String((vendor as any)?.subscriptionTier || (vendor as any)?.plan || '')
+      .toLowerCase()
+      .includes('premium')
+    || String((vendor as any)?.subscriptionStatus || '').toLowerCase() === 'active'
+    || entitlements?.vendorListing?.status === 'ACTIVE'
+    || entitlements?.vendorSubscription?.status === 'ACTIVE';
+  const isPremium = hasActiveVendorPlan;
 
   const copyCode = async () => {
     const ok = await copyToClipboard(vendorCode, 'Vendor Code');
@@ -434,34 +442,36 @@ export default function VendorStudioProfileScreen() {
           </View>
         </View>
 
-        {/* Premium banner */}
-        <TouchableOpacity
-          style={styles.premiumBanner}
-          activeOpacity={0.9}
-          onPress={() => navigation.navigate('VendorSubscription')}
-        >
-          <View style={styles.crownWrap}>
-            <MaterialCommunityIcons name="crown" size={18} color="#B7791F" />
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <View style={styles.premiumTitleRow}>
-              <Text style={styles.premiumTitle}>Premium Business</Text>
-              {isPremium ? (
-                <View style={styles.activePill}>
-                  <Text style={styles.activePillText}>Active</Text>
-                </View>
-              ) : null}
+        {/* Premium banner (shown to existing subscribers or when compliant native IAP is linked) */}
+        {canPurchaseInApp || isPremium ? (
+          <TouchableOpacity
+            style={styles.premiumBanner}
+            activeOpacity={0.9}
+            onPress={() => navigation.navigate('VendorSubscription')}
+          >
+            <View style={styles.crownWrap}>
+              <MaterialCommunityIcons name="crown" size={18} color="#B7791F" />
             </View>
-            <Text style={styles.premiumSub}>
-              {isPremium
-                ? 'Your Premium plan is active.'
-                : 'Upgrade to Premium to unlock growth tools.'}
-            </Text>
-          </View>
-          <View style={styles.manageBtn}>
-            <Text style={styles.manageBtnText}>Manage Plan →</Text>
-          </View>
-        </TouchableOpacity>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={styles.premiumTitleRow}>
+                <Text style={styles.premiumTitle}>Premium Business</Text>
+                {isPremium ? (
+                  <View style={styles.activePill}>
+                    <Text style={styles.activePillText}>Active</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={styles.premiumSub}>
+                {isPremium
+                  ? 'Your Premium plan is active.'
+                  : 'Upgrade to Premium to unlock growth tools.'}
+              </Text>
+            </View>
+            <View style={styles.manageBtn}>
+              <Text style={styles.manageBtnText}>Manage Plan →</Text>
+            </View>
+          </TouchableOpacity>
+        ) : null}
 
 
 

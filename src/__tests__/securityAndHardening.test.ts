@@ -205,22 +205,27 @@ describe('Wave 2 mobile security & hardening regressions', () => {
   });
 
   describe('Task 3, 4 & 9 checkout, XSS & billing safety regressions', () => {
-    it('blocks Razorpay WebView checkout on iOS per App Store Guideline 3.1.1', async () => {
+    it('blocks non-compliant digital Razorpay WebView checkout on both iOS and Android when native billing is unlinked', async () => {
       const { Platform, Alert } = require('react-native');
       const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
       const origOs = Platform.OS;
-      Platform.OS = 'ios';
       try {
         const {
           getStoreBillingCapabilities,
           ensurePlatformCheckoutAllowed,
+          isDigitalPurchaseAvailableInApp,
         } = require('../services/iapBilling');
-        const caps = getStoreBillingCapabilities();
-        expect(caps.allowWebCheckoutInApp).toBe(false);
 
-        const allowed = await ensurePlatformCheckoutAllowed({ audience: 'USER_PREMIUM' });
-        expect(allowed).toBe(false);
-        expect(alertSpy).toHaveBeenCalled();
+        for (const os of ['ios', 'android'] as const) {
+          Platform.OS = os;
+          const caps = getStoreBillingCapabilities();
+          expect(caps.allowWebCheckoutInApp).toBe(false);
+          expect(isDigitalPurchaseAvailableInApp()).toBe(false);
+
+          const allowed = await ensurePlatformCheckoutAllowed({ audience: 'USER_PREMIUM' });
+          expect(allowed).toBe(false);
+        }
+        expect(alertSpy).toHaveBeenCalledTimes(2);
       } finally {
         Platform.OS = origOs;
         alertSpy.mockRestore();

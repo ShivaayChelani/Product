@@ -6,7 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { monetizationApi } from '../services/api/monetization';
-import { ensurePlatformCheckoutAllowed } from '../services/iapBilling';
+import { ensurePlatformCheckoutAllowed, isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { useEntitlements } from '../context/EntitlementContext';
 import { useUserContext } from '../context/UserContext';
 import { useBottomSafePadding } from '../design/responsive';
@@ -18,6 +18,7 @@ export default function PremiumUpgradeScreen({ onBack }: { onBack?: () => void }
   const { isPremium, entitlements, refreshEntitlements } = useEntitlements();
   const insets = useSafeAreaInsets();
   const contentPadBottom = useBottomSafePadding(24);
+  const canPurchaseInApp = isDigitalPurchaseAvailableInApp();
   const [plans, setPlans] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -27,15 +28,19 @@ export default function PremiumUpgradeScreen({ onBack }: { onBack?: () => void }
     setLoading(true);
     setError(null);
     try {
-      const data = await monetizationApi.listPlans('USER_PREMIUM');
-      setPlans(Array.isArray(data) ? data : []);
       await refreshEntitlements();
+      if (canPurchaseInApp) {
+        const data = await monetizationApi.listPlans('USER_PREMIUM');
+        setPlans(Array.isArray(data) ? data : []);
+      } else {
+        setPlans([]);
+      }
     } catch (e: any) {
       setError(e?.message || 'Could not load plans');
     } finally {
       setLoading(false);
     }
-  }, [refreshEntitlements]);
+  }, [refreshEntitlements, canPurchaseInApp]);
 
   useEffect(() => {
     load();
@@ -164,54 +169,64 @@ export default function PremiumUpgradeScreen({ onBack }: { onBack?: () => void }
             <FeatureRow icon="pricetag" title="Exclusive Discounts" subtitle="Unlock special offers and discounts." />
           </View>
 
-          {/* Pricing Card */}
-          <View style={styles.pricingCard}>
-            <View style={styles.mostPopularBadge}>
-              <Icon name="star-outline" size={10} color="#FFFFFF" />
-              <Text style={styles.mostPopularText}>MOST POPULAR</Text>
-            </View>
-
-            <View style={styles.pricingRow}>
-              <View>
-                <Text style={styles.pricingPlanName}>Monthly Plan</Text>
-                <Text style={styles.pricingCancelText}>Cancel anytime</Text>
+          {/* Pricing Card (hidden unless store-compliant IAP is linked) */}
+          {canPurchaseInApp ? (
+            <View style={styles.pricingCard}>
+              <View style={styles.mostPopularBadge}>
+                <Icon name="star-outline" size={10} color="#FFFFFF" />
+                <Text style={styles.mostPopularText}>MOST POPULAR</Text>
               </View>
-              {monthlyPrice ? (
-                <Text style={styles.priceAmount}>
-                  ₹{(monthlyPrice.amountPaise / 100).toFixed(0)} <Text style={styles.pricePeriod}>/month</Text>
+
+              <View style={styles.pricingRow}>
+                <View>
+                  <Text style={styles.pricingPlanName}>Monthly Plan</Text>
+                  <Text style={styles.pricingCancelText}>Cancel anytime</Text>
+                </View>
+                {monthlyPrice ? (
+                  <Text style={styles.priceAmount}>
+                    ₹{(monthlyPrice.amountPaise / 100).toFixed(0)} <Text style={styles.pricePeriod}>/month</Text>
+                  </Text>
+                ) : (
+                  <Text style={styles.pricePeriod}>Price set by admin</Text>
+                )}
+              </View>
+
+              <TouchableOpacity
+                style={[styles.upgradeBtn, (busy || isPremium || !selectedPlan || !monthlyPrice) && { opacity: 0.55 }]}
+                activeOpacity={0.8}
+                disabled={busy || isPremium || !selectedPlan || !monthlyPrice}
+                onPress={() => {
+                  if (selectedPlan && monthlyPrice) {
+                    checkout(selectedPlan, monthlyPrice.period);
+                  }
+                }}
+              >
+                <Icon name="star" size={18} color="#FFFFFF" />
+                <Text style={styles.upgradeBtnText}>
+                  {isPremium ? 'Premium active' : busy ? 'Processing…' : 'Upgrade to Premium'}
                 </Text>
-              ) : (
-                <Text style={styles.pricePeriod}>Price set by admin</Text>
-              )}
+              </TouchableOpacity>
             </View>
-
-            <TouchableOpacity
-              style={[styles.upgradeBtn, (busy || isPremium || !selectedPlan || !monthlyPrice) && { opacity: 0.55 }]}
-              activeOpacity={0.8}
-              disabled={busy || isPremium || !selectedPlan || !monthlyPrice}
-              onPress={() => {
-                if (selectedPlan && monthlyPrice) {
-                  checkout(selectedPlan, monthlyPrice.period);
-                }
-              }}
-            >
-              <Icon name="star" size={18} color="#FFFFFF" />
-              <Text style={styles.upgradeBtnText}>
-                {isPremium ? 'Premium active' : busy ? 'Processing…' : 'Upgrade to Premium'}
+          ) : (
+            <View style={styles.pricingCard}>
+              <Text style={styles.pricingPlanName}>
+                {isPremium ? 'Active Subscription' : 'New Purchases Unavailable'}
               </Text>
-            </TouchableOpacity>
-
-            <View style={styles.footerRow}>
-              <View style={styles.footerItem}>
-                <Icon name="lock-closed" size={10} color="#8A7664" />
-                <Text style={styles.footerText}>Secure checkout powered by Razorpay</Text>
-              </View>
-              <View style={styles.footerDivider} />
-              <View style={styles.footerItem}>
-                <Text style={styles.footerText}>Manage billing from your{'\n'}receipt history.</Text>
-              </View>
+              <Text style={styles.pricingCancelText}>
+                {isPremium
+                  ? 'Your Premium benefits remain active. You can view your past receipts below.'
+                  : 'New digital upgrades are not offered in this version.'}
+              </Text>
+              <TouchableOpacity
+                style={styles.upgradeBtn}
+                activeOpacity={0.8}
+                onPress={() => navigation.navigate('BillingHistory')}
+              >
+                <Icon name="receipt-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.upgradeBtnText}>View Billing History</Text>
+              </TouchableOpacity>
             </View>
-          </View>
+          )}
         </ScrollView>
       )}
     </SafeAreaView>

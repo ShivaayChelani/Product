@@ -21,6 +21,8 @@ import {
   canShowVendorApply,
 } from '../utils/workspaceRoles';
 import { useUserContext } from '../context/UserContext';
+import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { DrawerHeader } from './sidebar/DrawerHeader';
 import { DrawerSection } from './sidebar/DrawerSection';
 import { DrawerItem } from './sidebar/DrawerItem';
@@ -83,6 +85,11 @@ export default function HomeSidebar({
   const insets = useSafeAreaInsets();
   const sidebarW = useSidebarWidth();
   const { confirmLogout } = useUserContext();
+  const { isPremium, entitlements } = useEntitlements();
+  const showSubscriptionRow =
+    isDigitalPurchaseAvailableInApp() ||
+    isPremium ||
+    (Array.isArray(entitlements?.subscriptions) && entitlements.subscriptions.length > 0);
 
   const workspace = useMemo(() => {
     const creatorApproved = isCreatorApproved(user);
@@ -335,13 +342,13 @@ export default function HomeSidebar({
           <DrawerDivider />
 
           <DrawerSection title="SUPPORT & MORE">
-            {!isGuest && onNavigateToSubscription ? (
+            {!isGuest && onNavigateToSubscription && showSubscriptionRow ? (
               <DrawerItem
                 icon="card-outline"
                 iconColor="#000000"
                 iconBg="#F7F6F1"
                 label="Subscription"
-                subtitle="Plans, billing & upgrades"
+                subtitle={isDigitalPurchaseAvailableInApp() ? 'Plans, billing & upgrades' : 'Active plan & receipts'}
                 onPress={withClose(onNavigateToSubscription)}
               />
             ) : null}

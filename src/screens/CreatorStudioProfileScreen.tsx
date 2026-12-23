@@ -21,6 +21,8 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { useUserContext } from '../context/UserContext';
+import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { socialApi } from '../services/api/social';
 import { creatorAtHandle, extractCreatorHandle } from '../utils/creatorHandle';
 import { uploadApi } from '../services/api/upload';
@@ -106,6 +108,9 @@ export default function CreatorStudioProfileScreen({ onBack }: { onBack?: () => 
   const studioInsets = useStudioTabScreenInsets();
   const modalPadBottom = useBottomSafePadding(20);
   const { user, onLogout } = useUserContext();
+  const { entitlements } = useEntitlements();
+  const canPurchaseInApp = isDigitalPurchaseAvailableInApp();
+  const hasCreatorSub = String(entitlements?.creatorMembership?.status || '').toUpperCase() === 'ACTIVE';
   const [data, setData] = useState<CreatorDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -344,15 +349,25 @@ export default function CreatorStudioProfileScreen({ onBack }: { onBack?: () => 
         danger: true,
         onPress: () => navigation.navigate('DeleteAccount'),
       },
-      {
-        key: 'subscription',
-        icon: 'card-outline',
-        iconColor: '#111111',
-        iconBg: 'rgba(0, 0, 0,0.12)',
-        title: 'Subscription & Billing',
-        subtitle: 'Creator plans, upgrades & invoices',
-        onPress: () => navigation.navigate('CreatorSubscription'),
-      },
+      ...(canPurchaseInApp || hasCreatorSub
+        ? [{
+            key: 'subscription',
+            icon: 'card-outline',
+            iconColor: '#111111',
+            iconBg: 'rgba(0, 0, 0,0.12)',
+            title: 'Subscription & Billing',
+            subtitle: canPurchaseInApp ? 'Creator plans, upgrades & invoices' : 'Active plan & invoices',
+            onPress: () => navigation.navigate('CreatorSubscription'),
+          }]
+        : [{
+            key: 'billing',
+            icon: 'receipt-outline',
+            iconColor: '#111111',
+            iconBg: 'rgba(0, 0, 0,0.12)',
+            title: 'Billing History',
+            subtitle: 'Past invoices & receipts',
+            onPress: () => navigation.navigate('BillingHistory'),
+          }]),
     ];
 
     const studioItems: SettingsRowConfig[] = [
@@ -374,15 +389,17 @@ export default function CreatorStudioProfileScreen({ onBack }: { onBack?: () => 
         subtitle: 'Manage your creator rewards',
         onPress: () => navigation.navigate('PalPointsScreen'),
       },
-      {
-        key: 'subscription',
-        icon: 'card-outline',
-        iconColor: '#111111',
-        iconBg: 'rgba(0, 0, 0,0.12)',
-        title: 'Subscription & Billing',
-        subtitle: 'Creator plans, upgrades & invoices',
-        onPress: () => navigation.navigate('CreatorSubscription'),
-      },
+      ...(canPurchaseInApp || hasCreatorSub
+        ? [{
+            key: 'subscription',
+            icon: 'card-outline',
+            iconColor: '#111111',
+            iconBg: 'rgba(0, 0, 0,0.12)',
+            title: 'Subscription & Billing',
+            subtitle: canPurchaseInApp ? 'Creator plans, upgrades & invoices' : 'Active plan & invoices',
+            onPress: () => navigation.navigate('CreatorSubscription'),
+          }]
+        : []),
       {
         key: 'notifications',
         icon: 'notifications-outline',

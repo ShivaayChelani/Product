@@ -16,6 +16,7 @@ import { VendorOffer } from '../types';
 import { useVendorScreenInsets, VendorUI } from '../design/vendorLayout';
 import { PalPointsIcon } from '../components/PalPointsIcon';
 import { useNavigation } from '@react-navigation/native';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 
 const C = {
   bg: '#FFFFFF',
@@ -562,10 +563,14 @@ export default function CreateOfferScreen({ onBack, offerId }: CreateOfferScreen
       } else if (err?.status === 401 || /authentication required|valid token|expired token/i.test(msg)) {
         Alert.alert('Session Expired', 'Your login session expired. Please log out and sign in again.');
       } else if (err?.status === 403 || err?.code === 'PLAN_LIMIT_REACHED') {
-        Alert.alert('Upgrade plan', msg || 'Your current plan does not allow more offers.', [
-          { text: 'Not now', style: 'cancel' },
-          { text: 'Upgrade Plan', onPress: () => navigation.navigate('VendorSubscription') },
-        ]);
+        if (isDigitalPurchaseAvailableInApp()) {
+          Alert.alert('Upgrade plan', msg || 'Your current plan does not allow more offers.', [
+            { text: 'Not now', style: 'cancel' },
+            { text: 'Upgrade Plan', onPress: () => navigation.navigate('VendorSubscription') },
+          ]);
+        } else {
+          Alert.alert('Limit reached', msg || 'Your current plan limit has been reached.');
+        }
       } else if (err?.status === 400 || /validation failed/i.test(msg)) {
         Alert.alert('Validation failed', fieldErrors || msg || 'Please check offer fields and try again.');
       } else {

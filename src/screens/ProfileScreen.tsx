@@ -14,6 +14,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useUserContext } from '../context/UserContext';
 import { useDataContext } from '../context/DataContext';
 import { useEntitlements } from '../context/EntitlementContext';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { UserProfile, TouristSpot, VendorBusiness, VendorOffer } from '../types';
 import { DEV_FLAGS } from '../config/devFlags';
@@ -494,7 +495,7 @@ export default function ProfileScreen({
         onPressDrafts={() => navigation.navigate('MyTrips', { initialTab: 'DRAFT' })}
       />
 
-      {!isPremium && onPremiumPress ? (
+      {!isPremium && onPremiumPress && isDigitalPurchaseAvailableInApp() ? (
         <PremiumBanner onUpgradePress={onPremiumPress} />
       ) : null}
 

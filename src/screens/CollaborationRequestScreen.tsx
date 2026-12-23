@@ -19,6 +19,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { collaborationsApi } from '../services/api/collaborations';
 import { useDataContext } from '../context/DataContext';
 import { useBottomSafePadding } from '../design/responsive';
+import { isDigitalPurchaseAvailableInApp } from '../services/iapBilling';
 
 const C = {
   bg: '#FFFFFF',
@@ -210,14 +211,18 @@ export default function CollaborationRequestScreen() {
       setShowSuccess(true);
     } catch (error: any) {
       if (error?.status === 403 || error?.code === 'PLAN_LIMIT_REACHED') {
-        Alert.alert(
-          'Subscription required',
-          error?.message || 'Subscribe to a vendor plan to send collaboration requests.',
-          [
-            { text: 'Not now', style: 'cancel' },
-            { text: 'Subscribe', onPress: () => navigation.navigate('VendorSubscription') },
-          ],
-        );
+        if (isDigitalPurchaseAvailableInApp()) {
+          Alert.alert(
+            'Subscription required',
+            error?.message || 'Subscribe to a vendor plan to send collaboration requests.',
+            [
+              { text: 'Not now', style: 'cancel' },
+              { text: 'Subscribe', onPress: () => navigation.navigate('VendorSubscription') },
+            ],
+          );
+        } else {
+          Alert.alert('Unavailable', error?.message || 'Collaboration requests are not included on your current plan.');
+        }
         return;
       }
       Alert.alert('Error', error?.message || 'Could not send request.');

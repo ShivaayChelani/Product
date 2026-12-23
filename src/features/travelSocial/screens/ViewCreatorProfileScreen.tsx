@@ -35,6 +35,7 @@ import { DEV_FLAGS } from '../../../config/devFlags';
 import { CreatorProfile, Reel } from '../../../types';
 import { RootStackParamList } from '../../../navigation/types';
 import { GridSkeleton } from '../../../components/reels/GridSkeleton';
+import { isDigitalPurchaseAvailableInApp } from '../../../services/iapBilling';
 
 const INTEREST_ICONS: Record<string, string> = {
   Adventure: 'compass-outline',
@@ -164,14 +165,18 @@ export default function ViewCreatorProfileScreen({ username, onBack }: Props) {
     }
     if (collabGate && collabGate.allowed === false) {
       if (collabGate.needsSubscription) {
-        Alert.alert(
-          'Subscription required',
-          collabGate.reason || 'Subscribe to a vendor plan to send collaboration requests.',
-          [
-            { text: 'Not now', style: 'cancel' },
-            { text: 'Subscribe', onPress: () => navigation.navigate('VendorSubscription') },
-          ],
-        );
+        if (isDigitalPurchaseAvailableInApp()) {
+          Alert.alert(
+            'Subscription required',
+            collabGate.reason || 'Subscribe to a vendor plan to send collaboration requests.',
+            [
+              { text: 'Not now', style: 'cancel' },
+              { text: 'Subscribe', onPress: () => navigation.navigate('VendorSubscription') },
+            ],
+          );
+        } else {
+          Alert.alert('Unavailable', collabGate.reason || 'Collaboration requests require an active vendor plan.');
+        }
         return;
       }
       Alert.alert('Unavailable', collabGate.reason || 'Cannot collaborate with this creator right now.');
