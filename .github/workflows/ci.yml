@@ -76,7 +76,7 @@ jobs:
         run: cd admin && npm ci --no-audit --no-fund 2>&1
 
       - name: Admin typecheck
-        run: cd admin && npx --yes tsc --noEmit 2>&1
+        run: cd admin && npx --yes next typegen && npx --yes tsc --noEmit 2>&1
 
       - name: Admin lint
         run: cd admin && npm run lint 2>&1
