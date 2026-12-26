@@ -18,6 +18,8 @@ import { roleTransitionService, type ProfessionalRole } from '../../shared/servi
 import {
   assertCanGrantAdmin,
   assertCanGrantSuperAdmin,
+  assertCanModifyPrivilegedAdmin,
+  assertNotLastSuperAdmin,
   assertNotSelfRoleChange,
   expandUserListRoles,
 } from './roleChangeGuards';
@@ -127,6 +129,33 @@ const userDetailSelect = {
 } satisfies Prisma.UserSelect;
 
 const adminRoleSet = new Set<Role>(ADMIN_ROLES);
+
+async function getEffectiveRoles(userId: string, fallbackPermission?: Role | null): Promise<Role[]> {
+  const approved = await listApprovedRoles(userId);
+  if (fallbackPermission && !approved.includes(fallbackPermission)) {
+    return [...approved, fallbackPermission];
+  }
+  return approved;
+}
+
+async function countOtherSuperAdmins(excludeUserId: string): Promise<number> {
+  return prisma.user.count({
+    where: {
+      id: { not: excludeUserId },
+      OR: [
+        { permission: Role.SUPER_ADMIN },
+        {
+          userRoles: {
+            some: {
+              role: Role.SUPER_ADMIN,
+              status: { in: CAPABLE_STATUSES },
+            },
+          },
+        },
+      ],
+    },
+  });
+}
 
 async function userHasAdminDashboardRole(userId: string, permission?: Role): Promise<boolean> {
   if (permission && adminRoleSet.has(permission)) return true;
@@ -306,6 +335,22 @@ export const usersService = {
     const previous = { permission: user.permission, activeMode: user.activeMode };
     const newPermission = input.permission as Role;
 
+    const actorUser = await prisma.user.findUnique({
+      where: { id: actorId },
+      select: { permission: true },
+    });
+    const [actorRoles, targetRoles] = await Promise.all([
+      getEffectiveRoles(actorId, actorUser?.permission),
+      getEffectiveRoles(id, user.permission),
+    ]);
+
+    assertCanModifyPrivilegedAdmin(actorRoles, targetRoles);
+
+    if (targetRoles.includes(Role.SUPER_ADMIN) && newPermission !== Role.SUPER_ADMIN) {
+      const remainingSuperAdmins = await countOtherSuperAdmins(id);
+      assertNotLastSuperAdmin(remainingSuperAdmins);
+    }
+
     if (newPermission === Role.USER) {
       // Demotion to plain USER retires professional roles via the central service.
       await roleTransitionService.demoteToUser(id, actorId);
@@ -371,7 +416,26 @@ export const usersService = {
       throw new ApiError(400, 'You cannot delete your own account.');
     }
 
-    if (await userHasAdminDashboardRole(id, user.permission)) {
+    const actorUser = await prisma.user.findUnique({
+      where: { id: actorId },
+      select: { permission: true },
+    });
+    const [actorRoles, targetRoles] = await Promise.all([
+      getEffectiveRoles(actorId, actorUser?.permission),
+      getEffectiveRoles(id, user.permission),
+    ]);
+
+    assertCanModifyPrivilegedAdmin(actorRoles, targetRoles);
+
+    if (targetRoles.includes(Role.SUPER_ADMIN)) {
+      const remainingSuperAdmins = await countOtherSuperAdmins(id);
+      assertNotLastSuperAdmin(remainingSuperAdmins);
+    }
+
+    if (
+      !actorRoles.includes(Role.SUPER_ADMIN) &&
+      (await userHasAdminDashboardRole(id, user.permission))
+    ) {
       throw new ApiError(403, 'Admin accounts cannot be deleted from here.');
     }
 

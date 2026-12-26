@@ -12,7 +12,7 @@ export const walletController = {
   }),
 
   earn: catchAsync(async (req: any, res: Response) => {
-    const wallet = await walletService.earn(req.body.userId, req.body.amount, req.body.reason, req.body.referenceId, req.body.referenceType);
+    const wallet = await walletService.adminEarn(req.user.id, req.body);
     sendSuccess(res, wallet, { message: `Earned ${req.body.amount} Pal Points` });
   }),
 

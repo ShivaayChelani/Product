@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database';
 import { ApiError } from '../../shared/utils/ApiError';
 import { notificationService } from '../notifications/notification.service';
+import { MAX_ADMIN_WALLET_ADJUSTMENT } from './wallet.validation';
 import { logger } from '../../config/logger';
 import { palPointsEarnMessage } from './walletEarnMessages';
 
@@ -326,13 +327,54 @@ export const walletService = {
     };
   },
 
+  async adminEarn(
+    actorId: string,
+    input: {
+      userId: string;
+      amount: number;
+      reason: string;
+      referenceId?: string;
+      referenceType?: string;
+    },
+  ) {
+    if (!actorId || input.userId === actorId) {
+      throw new ApiError(403, 'You cannot credit points to your own wallet.');
+    }
+    if (!Number.isInteger(input.amount) || input.amount <= 0) {
+      throw new ApiError(400, 'Amount must be a positive integer');
+    }
+    if (input.amount > MAX_ADMIN_WALLET_ADJUSTMENT) {
+      throw new ApiError(
+        400,
+        `Manual credit cannot exceed ${MAX_ADMIN_WALLET_ADJUSTMENT} PalPoints per adjustment.`,
+      );
+    }
+    return this.earn(
+      input.userId,
+      input.amount,
+      input.reason,
+      input.referenceId,
+      input.referenceType ?? 'ADMIN_EARN',
+    );
+  },
+
   async adjustWallet(userId: string, adminId: string, data: { palPoints?: number; reason: string }) {
-    await this.getOrCreateWallet(userId);
+    if (!adminId || userId === adminId) {
+      throw new ApiError(403, 'You cannot adjust your own wallet balance.');
+    }
 
     const delta = data.palPoints;
-    if (delta === undefined || delta === 0) {
+    if (delta === undefined || !Number.isInteger(delta) || delta === 0) {
       throw new ApiError(400, 'palPoints adjustment must be a non-zero integer');
     }
+    if (Math.abs(delta) > MAX_ADMIN_WALLET_ADJUSTMENT) {
+      throw new ApiError(
+        400,
+        `Wallet adjustment cannot exceed ${MAX_ADMIN_WALLET_ADJUSTMENT} PalPoints per transaction.`,
+      );
+    }
+
+    await this.getOrCreateWallet(userId);
 
     return prisma.$transaction(async (tx) => {
       if (delta < 0) {

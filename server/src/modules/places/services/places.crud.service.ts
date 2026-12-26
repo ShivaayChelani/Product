@@ -82,6 +82,7 @@ export const placesCrudService = {
         ticketPrice: safeJson(input.ticketPrice),
         history: input.history,
         recommendedDuration: input.recommendedDuration,
+        estimatedDurationMinutes: input.estimatedDurationMinutes ?? null,
         hasParking: input.hasParking,
         parkingDetails: input.parkingDetails,
         isAccessible: input.isAccessible,

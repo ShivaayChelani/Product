@@ -1,11 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { cache, cacheKey } from '../../config/cache';
-
-function csvSafe(val: unknown): string {
-  const s = String(val ?? '');
-  return s.length > 0 && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-}
+import { toCsv } from '../../shared/utils/csv';
 
 function joinConditions(conditions: Prisma.Sql[]): Prisma.Sql {
   if (conditions.length === 0) return Prisma.sql`TRUE`;
@@ -183,9 +179,10 @@ export const revenueAnalyticsService = {
         WHERE r.status = 'VERIFIED' AND r.created_at >= ${fromDate} AND r.created_at <= ${toDate}
         ORDER BY r.created_at DESC
       `;
-      const header = 'ID,Date,Offer,Vendor,City,Value\n';
-      const rows = data.map(r => `${csvSafe(r.id)},${r.date},${csvSafe(r.offer).replace(/,/g,'')},${csvSafe(r.vendor).replace(/,/g,'')},${csvSafe(r.city).replace(/,/g,'')},${r.value}`).join('\n');
-      return header + rows;
+      return toCsv(
+        ['ID', 'Date', 'Offer', 'Vendor', 'City', 'Value'],
+        data.map((r) => [r.id, r.date, r.offer, r.vendor, r.city, r.value]),
+      );
     }
 
     if (params.type === 'vendors') {
@@ -198,9 +195,10 @@ export const revenueAnalyticsService = {
         GROUP BY v.id, v.business_name, v.city, v.status, v.created_at
         ORDER BY redemptions DESC
       `;
-      const header = 'ID,Business Name,City,Status,Date,Offers,Redemptions\n';
-      const rows = data.map(r => `${csvSafe(r.id)},${csvSafe(r.business_name).replace(/,/g,'')},${csvSafe(r.city).replace(/,/g,'')},${csvSafe(r.status)},${r.date},${r.offers},${r.redemptions}`).join('\n');
-      return header + rows;
+      return toCsv(
+        ['ID', 'Business Name', 'City', 'Status', 'Date', 'Offers', 'Redemptions'],
+        data.map((r) => [r.id, r.business_name, r.city, r.status, r.date, r.offers, r.redemptions]),
+      );
     }
 
     return '';

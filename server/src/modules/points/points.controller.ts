@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { pointsService } from './points.service';
 import { catchAsync } from '../../shared/utils/catchAsync';
 import { sendSuccess } from '../../shared/utils/response';
+import { ApiError } from '../../shared/utils/ApiError';
 
 export const pointsController = {
   getBalance: catchAsync(async (req: any, res: Response) => {
@@ -13,6 +14,9 @@ export const pointsController = {
   }),
 
   earn: catchAsync(async (req: any, res: Response) => {
+    if (req.body.userId === req.user.id) {
+      throw new ApiError(403, 'You cannot credit points to your own wallet.');
+    }
     const balance = await pointsService.earn(req.body.userId, req.body.amount, req.body.reason, req.body.referenceId);
     sendSuccess(res, balance, { message: `Earned ${req.body.amount} points` });
   }),

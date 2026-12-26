@@ -1,4 +1,5 @@
 import { prisma } from '../../config/database';
+import { toCsv } from '../../shared/utils/csv';
 import { Prisma } from '@prisma/client';
 import { ApiError } from '../../shared/utils/ApiError';
 
@@ -93,23 +94,17 @@ export const customersService = {
 
   async exportCsv(userId: string) {
     const { data } = await this.forVendor(userId, { page: 1, limit: 10000 });
-    const csvCell = (val: unknown) => {
-      const s = String(val ?? '');
-      const safe = s.length > 0 && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-      return JSON.stringify(safe);
-    };
-    const header = 'Name,Email,Visits,PalPoints,FirstVisit,LastVisit,Repeat';
-    const rows = data.map((c: any) =>
-      [
-        csvCell(c.name || ''),
-        csvCell(c.email || ''),
+    return toCsv(
+      ['Name', 'Email', 'Visits', 'PalPoints', 'FirstVisit', 'LastVisit', 'Repeat'],
+      data.map((c: any) => [
+        c.name || '',
+        c.email || '',
         c.visits || 0,
         c.palPointsRedeemed || 0,
         c.firstVisitAt || '',
         c.lastVisitAt || '',
-        (c.visits > 1) ? 'yes' : 'no',
-      ].join(','),
+        c.visits > 1 ? 'yes' : 'no',
+      ]),
     );
-    return [header, ...rows].join('\n');
   },
 };

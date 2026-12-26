@@ -4,8 +4,8 @@
  * these normalize to real Role values before the user query runs.
  */
 export const NOTIFICATION_ROLE_ALIASES: Record<string, string> = {
-  TOURIST: 'VENDOR',
-  PARTNER: 'CONTENT_CREATOR',
+  TOURIST: 'USER',
+  PARTNER: 'VENDOR',
   CREATOR: 'CONTENT_CREATOR',
 };
 

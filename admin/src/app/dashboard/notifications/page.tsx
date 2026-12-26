@@ -424,10 +424,9 @@ export default function NotificationsPage() {
                 <div>
                   <label htmlFor="send-role" className="mb-1.5 block text-xs font-medium">Role</label>
                   <select id="send-role" value={sendForm.role} onChange={(e) => setSendForm((prev) => ({ ...prev, role: e.target.value }))} className="admin-input">
-                    <option value="USER">User</option>
-                    <option value="TOURIST">Tourist</option>
-                    <option value="PARTNER">Vendor</option>
-                    <option value="CREATOR">Creator</option>
+                    <option value="USER">Tourist / User</option>
+                    <option value="VENDOR">Vendor</option>
+                    <option value="CONTENT_CREATOR">Creator</option>
                     <option value="ADMIN">Admin</option>
                     <option value="ALL">All Users</option>
                   </select>

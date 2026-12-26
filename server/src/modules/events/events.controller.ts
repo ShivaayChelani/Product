@@ -4,6 +4,7 @@ import { eventsGeoService } from './events.geo.service';
 import { catchAsync } from '../../shared/utils/catchAsync';
 import { sendSuccess, sendCreated } from '../../shared/utils/response';
 import { ADMIN_ROLES, hasRole } from '../../middleware/auth';
+import { hasContentOpsRole } from '../../middleware/adminCapabilities';
 import type {
   AdminListEventsQueryInput,
   AdminEventReportsQueryInput,
@@ -45,6 +46,14 @@ function requireViewer(req: { user?: Express.Request['user'] }): EventViewer {
     throw err;
   }
   return viewer;
+}
+
+function writeViewerOf(req: { user?: Express.Request['user'] }): EventViewer {
+  const base = requireViewer(req);
+  return {
+    id: base.id,
+    isAdmin: hasContentOpsRole(req.user),
+  };
 }
 
 export const eventsController = {
@@ -107,7 +116,7 @@ export const eventsController = {
   }),
 
   update: catchAsync(async (req, res: Response) => {
-    const viewer = requireViewer(req);
+    const viewer = writeViewerOf(req);
     const result = await eventsService.updateEvent(
       String(req.params.id),
       req.body as UpdateEventInput,
@@ -117,14 +126,14 @@ export const eventsController = {
   }),
 
   remove: catchAsync(async (req, res: Response) => {
-    const viewer = requireViewer(req);
+    const viewer = writeViewerOf(req);
     const result = await eventsService.deleteEvent(String(req.params.id), viewer);
     sendSuccess(res, result);
   }),
 
   /** An organiser withdrawing their own event. */
   cancel: catchAsync(async (req, res: Response) => {
-    const viewer = requireViewer(req);
+    const viewer = writeViewerOf(req);
     const result = await eventsService.cancelEvent(
       String(req.params.id),
       viewer.id,

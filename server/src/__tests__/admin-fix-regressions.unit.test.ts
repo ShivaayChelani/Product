@@ -62,15 +62,16 @@ describe('palPoints canonical conversion', () => {
 });
 
 describe('notification role mapping', () => {
-  it('normalizes legacy admin labels to real Role values', () => {
-    expect(NOTIFICATION_ROLE_ALIASES.TOURIST).toBe('VENDOR');
-    expect(NOTIFICATION_ROLE_ALIASES.PARTNER).toBe('CONTENT_CREATOR');
+  it('maps admin role labels and legacy aliases to the right Role values', () => {
+    expect(NOTIFICATION_ROLE_ALIASES.TOURIST).toBe('USER');
+    expect(NOTIFICATION_ROLE_ALIASES.PARTNER).toBe('VENDOR');
     expect(NOTIFICATION_ROLE_ALIASES.CREATOR).toBe('CONTENT_CREATOR');
-    expect(resolveNotificationTargetRole('tourist')).toBe('VENDOR');
-    expect(resolveNotificationTargetRole('partner')).toBe('CONTENT_CREATOR');
+    expect(resolveNotificationTargetRole('tourist')).toBe('USER');
+    expect(resolveNotificationTargetRole('partner')).toBe('VENDOR');
     expect(resolveNotificationTargetRole('creator')).toBe('CONTENT_CREATOR');
     expect(resolveNotificationTargetRole('USER')).toBe('USER');
     expect(resolveNotificationTargetRole('vendor')).toBe('VENDOR');
+    expect(resolveNotificationTargetRole('content_creator')).toBe('CONTENT_CREATOR');
   });
 
   it('keeps unknown labels unchanged so the service can reject them with 400', () => {
@@ -85,8 +86,8 @@ describe('notification role mapping', () => {
 });
 
 describe('sendToRoleSchema', () => {
-  it('accepts the documented dashboard role labels', () => {
-    for (const role of ['USER', 'TOURIST', 'PARTNER', 'CREATOR', 'ADMIN', 'ALL']) {
+  it('accepts canonical and documented dashboard role labels', () => {
+    for (const role of ['USER', 'TOURIST', 'VENDOR', 'PARTNER', 'CONTENT_CREATOR', 'CREATOR', 'ADMIN', 'SUPER_ADMIN', 'ALL']) {
       expect(sendToRoleSchema.parse({ role, title: 'Test' }).role).toBe(role);
     }
   });

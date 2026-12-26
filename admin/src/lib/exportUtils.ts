@@ -11,8 +11,10 @@ export function escapeHtml(value: unknown): string {
 }
 
 export function sanitizeCsvCellValue(value: unknown): string {
-  const str = value == null ? "" : String(value);
-  if (/^[=+\t\r@]|^-(?![0-9]+(?:\.[0-9]+)?$)/.test(str)) {
+  const raw = value == null ? "" : String(value);
+  const str = raw.replace(/\r\n|\r|\n/g, " ");
+  const isNegativeNumber = /^\s*-[0-9]+(?:\.[0-9]+)?\s*$/.test(str);
+  if (!isNegativeNumber && /^[\u0000-\u0020]*[=+\-@\t\r]/.test(str)) {
     return `'${str}`;
   }
   return str;

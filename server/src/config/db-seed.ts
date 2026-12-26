@@ -11,7 +11,12 @@ import { seedStreetStory } from './seed-data';
 import { ensureBaseUserRole, upsertRoleStatus, syncUserPermissionFromRoles, listApprovedRoles } from '../shared/utils/specialtyRoles';
 import { findUserByEmail } from '../shared/utils/userEmailLookup';
 import { shouldPreserveSuperAdmin } from '../modules/users/roleChangeGuards';
-import { assertDestructivePruneAllowed, assertNullIslandCleanupAllowed, assertSyntheticSeedAllowed } from './seedSafety';
+import {
+  assertDestructivePruneAllowed,
+  assertNullIslandCleanupAllowed,
+  assertSyntheticSeedAllowed,
+  canResetSeedPasswords,
+} from './seedSafety';
 
 function slugify(name: string): string {
   return name
@@ -88,7 +93,7 @@ async function upsertCanonicalUser(
   activeMode?: Role,
   options?: { syncPassword?: boolean },
 ): Promise<{ id: string; email: string }> {
-  const syncPassword = options?.syncPassword ?? true;
+  const syncPassword = canResetSeedPasswords() && (options?.syncPassword ?? true);
   const hashed = await bcrypt.hash(password, 12);
   const config = { permission, activeMode: activeMode ?? roleConfig(permission).activeMode };
   const user = await prisma.user.upsert({
@@ -135,7 +140,7 @@ async function upsertCanonicalUser(
 
 /** Ensure all admin dashboard accounts exist with ADMIN role. Safe on every startup. */
 export async function ensureAdminUsers(): Promise<void> {
-  const syncPasswords = process.env.SYNC_CANONICAL_CREDENTIALS === 'true';
+  const syncPasswords = canResetSeedPasswords() && process.env.SYNC_CANONICAL_CREDENTIALS === 'true';
   const adminPassword = syncPasswords
     ? assertProductionSeedSafety(process.env.SEED_ADMIN_PASSWORD || 'Admin@123', 'SEED_ADMIN_PASSWORD')
     : process.env.SEED_ADMIN_PASSWORD || 'Admin@123';
@@ -193,14 +198,13 @@ export async function ensureAdminUsers(): Promise<void> {
 }
 
 async function syncCanonicalCredentials(): Promise<void> {
-  // Production: require explicit opt-in. Dev/staging: sync unless explicitly disabled.
+  if (!canResetSeedPasswords()) {
+    logger.info('Canonical credential sync skipped in production (seed password resets disabled)');
+    return;
+  }
   const syncFlag = process.env.SYNC_CANONICAL_CREDENTIALS;
   if (syncFlag === 'false') {
     logger.info('Canonical credential sync disabled (SYNC_CANONICAL_CREDENTIALS=false)');
-    return;
-  }
-  if (process.env.NODE_ENV === 'production' && syncFlag !== 'true') {
-    logger.info('Canonical credential sync skipped in production (set SYNC_CANONICAL_CREDENTIALS=true only on disposable demo DBs)');
     return;
   }
   assertSyntheticSeedAllowed();

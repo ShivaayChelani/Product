@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database';
 
 const TABLE_REGISTRY: Record<string, string> = {
@@ -152,6 +153,30 @@ function maskData(data: any): any {
   return data;
 }
 
+export function snakeToCamelColumn(columnName: string): string {
+  return columnName.replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+export function resolveSearchablePrismaFields(prismaModel: string): string[] {
+  const dmmfModels = Prisma.dmmf?.datamodel?.models as unknown as
+    | ReadonlyArray<{
+        name: string;
+        fields: ReadonlyArray<{ name: string; dbName?: string | null; kind: string; type: string }>;
+      }>
+    | undefined;
+  if (!Array.isArray(dmmfModels)) return [];
+  const modelMeta = dmmfModels.find((m) => m.name.toLowerCase() === prismaModel.toLowerCase());
+  if (!modelMeta) return [];
+
+  return modelMeta.fields
+    .filter((f: { name: string; dbName?: string | null; kind: string; type: string }) => {
+      if (f.kind !== 'scalar' || f.type !== 'String') return false;
+      const dbName = f.dbName || f.name;
+      return !isSensitive(f.name) && !isSensitive(dbName);
+    })
+    .map((f: { name: string }) => f.name);
+}
+
 export const databaseExplorerService = {
   async getTables() {
     const rows = await prisma.$queryRaw<
@@ -207,8 +232,10 @@ export const databaseExplorerService = {
       throw new Error(`Table ${tableName} not found or not allowed.`);
     }
 
-    const limit = Math.min(Math.max(1, pageSize), 100);
-    const skip = Math.max(0, (page - 1) * limit);
+    const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
+    const safePageSize = Number.isFinite(pageSize) && pageSize >= 1 ? Math.floor(pageSize) : 50;
+    const limit = Math.min(Math.max(1, safePageSize), 100);
+    const skip = Math.max(0, (safePage - 1) * limit);
 
     // Dynamic accessor for prisma model
     const modelDelegate = (prisma as any)[prismaModel];
@@ -216,20 +243,25 @@ export const databaseExplorerService = {
       throw new Error(`Prisma delegate for ${prismaModel} not found.`);
     }
 
-    let whereClause = {};
+    let whereClause: Record<string, any> = {};
+    const trimmedSearch = search?.trim();
 
-    if (search) {
-      // Find text columns from schema to build a safe search query
-      const columns = await this.getTableSchema(tableName);
-      const textColumns = columns.columns
-        .filter(c => (c.type === 'text' || c.type === 'character varying' || c.type === 'uuid') && !isSensitive(c.name))
-        .map(c => c.name);
+    if (trimmedSearch) {
+      let textFields = resolveSearchablePrismaFields(prismaModel);
 
-      if (textColumns.length > 0) {
+      if (textFields.length === 0) {
+        // Fallback when Prisma DMMF is unavailable (e.g. stripped mock): translate SQL column names to camelCase.
+        const columns = await this.getTableSchema(tableName);
+        textFields = columns.columns
+          .filter((c) => (c.type === 'text' || c.type === 'character varying') && !isSensitive(c.name))
+          .map((c) => snakeToCamelColumn(c.name));
+      }
+
+      if (textFields.length > 0) {
         whereClause = {
-          OR: textColumns.map(col => ({
-            [col]: { contains: search, mode: 'insensitive' }
-          }))
+          OR: textFields.map((field) => ({
+            [field]: { contains: trimmedSearch, mode: 'insensitive' },
+          })),
         };
       }
     }
@@ -254,7 +286,7 @@ export const databaseExplorerService = {
     return {
       table: tableName,
       pagination: {
-        page,
+        page: safePage,
         pageSize: limit,
         total,
         totalPages: Math.ceil(total / limit)

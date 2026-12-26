@@ -1,13 +1,9 @@
 import { AuditAction } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { getPaginationParams, paginatedResponse } from '../../shared/utils/pagination';
+import { toCsv } from '../../shared/utils/csv';
 
 const AUDIT_ACTION_VALUES = Object.values(AuditAction) as string[];
-
-function csvSafe(val: unknown): string {
-  const s = String(val ?? '');
-  return s.length > 0 && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-}
 
 export const auditService = {
   async log(
@@ -139,13 +135,19 @@ export const auditService = {
       take: 10000,
     });
 
-    const header = 'ID,Action,Entity Type,Entity ID,Actor Name,Actor Email,Previous Values,New Values,Created At\n';
-    const rows = logs.map(l => {
-      const prev = l.previous ? JSON.stringify(l.previous).replace(/,/g, '; ').replace(/"/g, '') : '';
-      const next = l.newValues ? JSON.stringify(l.newValues).replace(/,/g, '; ').replace(/"/g, '') : '';
-      return `${l.id},${l.action},${l.entityType},${l.entityId},${csvSafe(l.actor?.name).replace(/,/g,' ')},${csvSafe(l.actor?.email).replace(/,/g,' ')},${csvSafe(prev)},${csvSafe(next)},${l.createdAt}`;
-    }).join('\n');
-
-    return header + rows;
+    return toCsv(
+      ['ID', 'Action', 'Entity Type', 'Entity ID', 'Actor Name', 'Actor Email', 'Previous Values', 'New Values', 'Created At'],
+      logs.map((l) => [
+        l.id,
+        l.action,
+        l.entityType,
+        l.entityId,
+        l.actor?.name || '',
+        l.actor?.email || '',
+        l.previous ? JSON.stringify(l.previous) : '',
+        l.newValues ? JSON.stringify(l.newValues) : '',
+        l.createdAt,
+      ]),
+    );
   },
 };

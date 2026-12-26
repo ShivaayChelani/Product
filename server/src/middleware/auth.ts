@@ -28,6 +28,21 @@ export const ADMIN_ROLES = [
   Role.ANALYTICS_VIEWER,
 ];
 
+export const READ_ONLY_ADMIN_ROLES: Role[] = [
+  Role.ANALYTICS_VIEWER,
+  Role.SUPPORT_AGENT,
+];
+
+export const WRITABLE_ADMIN_ROLES: Role[] = [
+  Role.SUPER_ADMIN,
+  Role.ADMIN,
+  Role.OPS_ADMIN,
+  Role.VENDOR_MANAGER,
+  Role.CONTENT_MODERATOR,
+  Role.FINANCE_MANAGER,
+  Role.MARKETING_ADMIN,
+];
+
 function toRequestUser(decoded: JwtPayload) {
   const legacyRoles = (decoded.roles ?? (decoded.role ? [decoded.role] : []))
     .map((r) => String(r).toUpperCase()) as Role[];
@@ -81,6 +96,14 @@ export function hasRole(user: any, role: Role): boolean {
 /** True if the user has any dashboard-admin capability (not only Role.ADMIN). */
 export function hasAdminRole(user: any): boolean {
   return ADMIN_ROLES.some((role) => hasRole(user, role));
+}
+
+/** True if the user holds only read-only dashboard roles (no writable admin role). */
+export function isReadOnlyAdminUser(user: any): boolean {
+  if (!user) return false;
+  const hasReadOnlyRole = READ_ONLY_ADMIN_ROLES.some((role) => hasRole(user, role));
+  if (!hasReadOnlyRole) return false;
+  return !WRITABLE_ADMIN_ROLES.some((role) => hasRole(user, role));
 }
 
 /** @deprecated Prefer hasRole — kept for gradual migration */

@@ -21,6 +21,27 @@ export function assertCanGrantSuperAdmin(actorRoles: Role[]): void {
   }
 }
 
+export function isPrivilegedAdminRole(role?: Role | null): boolean {
+  return role === Role.ADMIN || role === Role.SUPER_ADMIN;
+}
+
+export function hasPrivilegedAdminRole(roles: Role[], permission?: Role | null): boolean {
+  return isPrivilegedAdminRole(permission) || roles.some((role) => isPrivilegedAdminRole(role));
+}
+
+export function assertCanModifyPrivilegedAdmin(actorRoles: Role[], targetRoles: Role[]): void {
+  const targetIsPrivileged = targetRoles.some((role) => isPrivilegedAdminRole(role));
+  if (targetIsPrivileged && !actorRoles.includes(Role.SUPER_ADMIN)) {
+    throw new ApiError(403, 'Only SUPER_ADMIN can change or delete ADMIN or SUPER_ADMIN accounts.');
+  }
+}
+
+export function assertNotLastSuperAdmin(remainingOtherSuperAdmins: number): void {
+  if (remainingOtherSuperAdmins < 1) {
+    throw new ApiError(400, 'Cannot remove or demote the last SUPER_ADMIN account.');
+  }
+}
+
 /** Startup seeding must not overwrite an already-persisted SUPER_ADMIN assignment. */
 export function shouldPreserveSuperAdmin(approvedRoles: Role[]): boolean {
   return approvedRoles.includes(Role.SUPER_ADMIN);

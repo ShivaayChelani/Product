@@ -12,6 +12,7 @@ import {
 import PageHeader from "@/components/ui/PageHeader";
 import PromptDialog from "@/components/PromptDialog";
 import { useNotification } from "@/components/Notification";
+import { downloadTextFile, escapeCsvCell } from "@/lib/exportUtils";
 
 export default function CollaborationsAdminPage() {
   const { notify } = useNotification();
@@ -114,17 +115,9 @@ export default function CollaborationsAdminPage() {
               row.id,
             ]);
             const csv = [header, ...rows]
-              .map((cols) =>
-                cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","),
-              )
+              .map((cols) => cols.map((c) => escapeCsvCell(c)).join(","))
               .join("\n");
-            const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = "collaborations-export.csv";
-            a.click();
-            URL.revokeObjectURL(url);
+            downloadTextFile(csv, "collaborations-export.csv");
           }}
           className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 disabled:opacity-50"
         >

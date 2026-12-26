@@ -55,3 +55,8 @@ export function assertNullIslandCleanupAllowed(env: NodeJS.ProcessEnv = process.
     );
   }
 }
+
+/** Seed routines must never reset or overwrite existing account passwords in production. */
+export function canResetSeedPasswords(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV !== 'production';
+}

@@ -2,6 +2,7 @@ import { PrismaClient, Role, VendorStatus, CreatorStatus } from '@prisma/client'
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { logger } from './logger';
+import { canResetSeedPasswords } from './seedSafety';
 
 function generateVendorCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -24,12 +25,16 @@ async function generateUniqueVendorCode(prisma: PrismaClient): Promise<string> {
 /** Seed the single canonical vendor: Street Story Cafe. */
 export async function seedStreetStory(prisma: PrismaClient): Promise<void> {
   try {
-    const vendorPassword = await bcrypt.hash(process.env.SEED_VENDOR_PASSWORD || 'Vendor@123', 12);
+    const resetPasswords = canResetSeedPasswords();
+    const vendorRawPassword = resetPasswords
+      ? process.env.SEED_VENDOR_PASSWORD || 'Vendor@123'
+      : process.env.SEED_VENDOR_PASSWORD?.trim() || crypto.randomBytes(24).toString('base64url');
+    const vendorPassword = await bcrypt.hash(vendorRawPassword, 12);
 
     const streetStoryUser = await prisma.user.upsert({
       where: { email: 'streetstory@palsafar.com' },
       update: {
-        ...(process.env.NODE_ENV !== 'production' ? { password: vendorPassword } : {}),
+        ...(resetPasswords ? { password: vendorPassword } : {}),
         name: 'Street Story',
         permission: Role.VENDOR,
         activeMode: Role.USER,
@@ -211,11 +216,14 @@ export async function seedStreetStory(prisma: PrismaClient): Promise<void> {
     logger.info('Street Story vendor seeding completed');
 
     // ─── Rahul Chelani — content creator ───────────────────────────
-    const creatorPassword = await bcrypt.hash(process.env.SEED_CREATOR_PASSWORD || 'Creator@123', 12);
+    const creatorRawPassword = resetPasswords
+      ? process.env.SEED_CREATOR_PASSWORD || 'Creator@123'
+      : process.env.SEED_CREATOR_PASSWORD?.trim() || crypto.randomBytes(24).toString('base64url');
+    const creatorPassword = await bcrypt.hash(creatorRawPassword, 12);
     const rahulUser = await prisma.user.upsert({
       where: { email: 'rahul.chelani@palsafar.com' },
       update: {
-        password: creatorPassword,
+        ...(resetPasswords ? { password: creatorPassword } : {}),
         name: 'Rahul Chelani',
         permission: Role.CONTENT_CREATOR,
         activeMode: Role.USER,
@@ -260,7 +268,7 @@ export async function seedStreetStory(prisma: PrismaClient): Promise<void> {
         },
       });
       logger.info('Rahul Chelani creator profile created');
-    } else {
+    } else if (resetPasswords) {
       await prisma.creatorProfile.update({
         where: { id: creatorProfile.id },
         data: { avatar: null, followerCount: 0, totalViews: 0 },

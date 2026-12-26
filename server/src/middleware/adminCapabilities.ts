@@ -1,5 +1,13 @@
 import { Role } from '@prisma/client';
-import { requireRoles } from './auth';
+import {
+  hasRole,
+  requireRoles,
+  READ_ONLY_ADMIN_ROLES,
+  WRITABLE_ADMIN_ROLES,
+  isReadOnlyAdminUser,
+} from './auth';
+
+export { READ_ONLY_ADMIN_ROLES, WRITABLE_ADMIN_ROLES, isReadOnlyAdminUser };
 
 /**
  * Centralized admin capability sets for mutation authorization.
@@ -43,6 +51,10 @@ export const MARKETING_OPS_ROLES: Role[] = [
   Role.OPS_ADMIN,
   Role.MARKETING_ADMIN,
 ];
+
+export function hasContentOpsRole(user: any): boolean {
+  return CONTENT_OPS_ROLES.some((role) => hasRole(user, role));
+}
 
 /** Settings, user role/delete, place wipe/import, canonical merge, DB ops */
 export const requirePlatformOps = requireRoles(PLATFORM_OPS_ROLES);

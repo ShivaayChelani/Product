@@ -3,11 +3,12 @@ import { placesService } from './places.service';
 import { catchAsync } from '../../shared/utils/catchAsync';
 import { sendSuccess, sendCreated, sendNoContent } from '../../shared/utils/response';
 import { hasAdminRole } from '../../middleware/auth';
+import { hasContentOpsRole } from '../../middleware/adminCapabilities';
 import { metricActorKey } from '../../shared/utils/metricActor';
 
 export const placesController = {
   create: catchAsync(async (req: any, res: Response) => {
-    const isAdmin = hasAdminRole(req.user);
+    const isAdmin = hasContentOpsRole(req.user);
     const place = await placesService.create(req.body, req.user.id, { isAdmin });
     sendCreated(
       res,

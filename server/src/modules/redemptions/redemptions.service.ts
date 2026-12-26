@@ -10,15 +10,10 @@ import {
   isVendorEligibleForPublicOffers,
 } from '../rewards/offer-eligibility';
 import { redemptionFraudService } from './redemption-fraud.service';
+import { csvSafeCell } from '../../shared/utils/csv';
 
 function normalizeVendorCode(code: string): string {
   return code.trim().toUpperCase();
-}
-
-function csvSafeCell(val: unknown): string {
-  const s = String(val ?? '');
-  const safe = s.length > 0 && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 export const redemptionsService = {

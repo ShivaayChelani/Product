@@ -2,12 +2,12 @@ import { Response } from 'express';
 import { uploadService } from './upload.service';
 import { catchAsync } from '../../shared/utils/catchAsync';
 import { sendSuccess, sendCreated } from '../../shared/utils/response';
-import { ADMIN_ROLES, hasRole } from '../../middleware/auth';
+import { hasContentOpsRole } from '../../middleware/adminCapabilities';
 
 function mediaActor(req: any) {
   return {
     userId: String(req.user?.id || ''),
-    isAdmin: ADMIN_ROLES.some((role) => hasRole(req.user, role)),
+    isAdmin: hasContentOpsRole(req.user),
   };
 }
 
