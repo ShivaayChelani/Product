@@ -199,6 +199,7 @@ export const UNIT_TEST_FILES = [
   'src/__tests__/master-update-cache.unit.test.ts',
   'src/__tests__/account-deletion-cleanup.unit.test.ts',
   'src/__tests__/admin-audit-remediation.unit.test.ts',
+  'src/__tests__/readonly-admin-routes.unit.test.ts',
 ];
 
 export const E2E_TEST_GLOB = 'src/__tests__/**/*.integration.test.ts';

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { authController } from './auth.controller';
 import { validate } from '../../middleware/validate';
-import { authenticate, requireAdmin } from '../../middleware/auth';
+import { authenticate } from '../../middleware/auth';
+import { requirePlatformOps } from '../../middleware/adminCapabilities';
 import { registerSchema, loginSchema, googleLoginSchema, appleLoginSchema, refreshSchema, logoutSchema, forgotPasswordSchema, resetPasswordSchema, verifyResetOtpSchema, requestLoginOtpSchema, loginWithOtpSchema, verifyRegisterEmailSchema, resendRegisterOtpSchema, updateProfileSchema, changePasswordSchema, deleteAccountSchema, activeModeSchema, activeRoleAliasSchema } from './auth.validation';
 import { loginLimiter, registerLimiter, refreshLimiter, forgotPasswordLimiter, resetPasswordLimiter, otpVerifyLimiter } from '../../config/rateLimit';
 
@@ -28,6 +29,6 @@ router.post('/account/deletion-code', authenticate, forgotPasswordLimiter, authC
 router.delete('/account', authenticate, otpVerifyLimiter, validate(deleteAccountSchema), authController.deleteAccount);
 router.patch('/active-mode', authenticate, validate(activeModeSchema), authController.setActiveMode);
 router.patch('/active-role', authenticate, validate(activeRoleAliasSchema), authController.setActiveMode);
-router.get('/setup-vendor', authenticate, requireAdmin, authController.setupVendor);
+router.get('/setup-vendor', authenticate, requirePlatformOps, authController.setupVendor);
 
 export default router;

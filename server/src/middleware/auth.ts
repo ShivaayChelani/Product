@@ -181,7 +181,7 @@ export const requireAdmin = (req: any, _res: Response, next: NextFunction) => {
 };
 
 export const requireRoles = (allowedRoles: Role[]) => {
-  return (req: any, _res: Response, next: NextFunction) => {
+  const guard = (req: any, _res: Response, next: NextFunction) => {
     if (!req.user?.id) {
       return next(new ApiError(403, 'Specific admin role required.', true, ErrorCodes.ROLE_REQUIRED, { requiredRoles: allowedRoles }));
     }
@@ -198,6 +198,8 @@ export const requireRoles = (allowedRoles: Role[]) => {
       })
       .catch(next);
   };
+  Object.assign(guard, { allowedRoles });
+  return guard;
 };
 
 export const requireVendorRole = (req: any, _res: Response, next: NextFunction) => {
