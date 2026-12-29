@@ -2,6 +2,7 @@ import { prisma } from '../../../config/database';
 import { cache } from '../../../config/cache';
 import { generateSlug, sanitizeImageMetadata } from './places.helpers';
 import { validateBulkCoordinates } from './place-coordinates';
+import { validateBulkOpeningHours } from '../places.validation';
 import { normalizeForMatch } from '../../../shared/utils/canonicalText';
 
 export interface BulkPlaceInput {
@@ -171,11 +172,21 @@ export const placesBulkService = {
           continue;
         }
 
-        const existing = findDuplicate(duplicateIndex, {
+        const hours = validateBulkOpeningHours(place.openingHours);
+        if (!hours.ok) {
+          result.errors++;
+          result.errorDetails.push({ name: place.name, error: hours.reason });
+          continue;
+        }
+
+        const normalizedPlace: BulkPlaceInput = {
           ...place,
           latitude: coords.latitude,
           longitude: coords.longitude,
-        });
+          openingHours: hours.openingHours,
+        };
+
+        const existing = findDuplicate(duplicateIndex, normalizedPlace);
 
         if (existing) {
           const reviveRejected = existing.status === 'REJECTED';
@@ -188,7 +199,7 @@ export const placesBulkService = {
           });
 
           if (options?.overwrite || reviveRejected) {
-            toUpdate.push({ id: existing.id, ...place, latitude: coords.latitude, longitude: coords.longitude, status: resolvedStatus });
+            toUpdate.push({ id: existing.id, ...normalizedPlace, status: resolvedStatus });
           }
           remember(duplicateIndex, existing, {
             name: place.name,
@@ -212,8 +223,8 @@ export const placesBulkService = {
           canonicalName: place.canonicalName,
           status: resolvedStatus,
         };
-        remember(duplicateIndex, pending, place);
-        toCreate.push({ ...place, latitude: coords.latitude, longitude: coords.longitude });
+        remember(duplicateIndex, pending, normalizedPlace);
+        toCreate.push(normalizedPlace);
       }
 
       if (toCreate.length > 0) {

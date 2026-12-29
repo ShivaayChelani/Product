@@ -23,8 +23,10 @@ describe("PlaceForm preserved UI", () => {
     expect(source).toContain("ticketForeigner");
   });
 
-  it("keeps day-wise opening hours with copy-to-all and overnight windows", () => {
+  it("keeps day-wise opening hours with copy-to-all, 24 Hours, and overnight windows", () => {
     expect(source).toContain("Copy to all days");
+    expect(source).toContain("24 Hours");
+    expect(source).toContain("normalizeWindowPair");
     expect(source).toContain("overnight");
     expect(source).toContain("(next day)");
     expect(source).toContain('"Monday"');

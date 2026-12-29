@@ -12,6 +12,11 @@
 
 import readXlsxFile, { type Row, type Sheet } from "read-excel-file/universal";
 import writeXlsxFile from "write-excel-file/browser";
+import {
+  normalizeWindowPair,
+  parseDayTextToWindows,
+  validateAndNormalizeOpeningHoursObject,
+} from "./openingHours";
 
 export type ParsedPlaceRow = {
   name: string;
@@ -349,24 +354,6 @@ function normalizeCategory(raw: string): string | undefined {
   return raw.trim().toLowerCase().replace(/\s+/g, "_");
 }
 
-function normalizeTimeCell(raw: string): string {
-  if (!raw) return "";
-  const s = String(raw).trim();
-  // Excel/SheetJS may emit "7:00:00 AM" or "07:00:00"
-  const ampm = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
-  if (ampm) {
-    let h = Number(ampm[1]);
-    const m = ampm[2];
-    const ap = ampm[3].toUpperCase();
-    if (ap === "PM" && h < 12) h += 12;
-    if (ap === "AM" && h === 12) h = 0;
-    return `${String(h).padStart(2, "0")}:${m}`;
-  }
-  const hms = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
-  if (hms) return `${hms[1].padStart(2, "0")}:${hms[2]}`;
-  return s;
-}
-
 function parseList(raw: string): string[] {
   if (!raw) return [];
   return raw
@@ -396,36 +383,59 @@ function buildOpeningHours(opts: {
   openFrom2?: string;
   openTo2?: string;
   closedDays?: string[];
-}): Record<string, { open: string; close: string }[]> | { from: string; to: string } | undefined {
-  const shifts: { open: string; close: string }[] = [];
-  if (opts.openFrom || opts.openTo) {
-    shifts.push({ open: opts.openFrom || "", close: opts.openTo || "" });
-  }
-  if (opts.openFrom2 || opts.openTo2) {
-    shifts.push({ open: opts.openFrom2 || "", close: opts.openTo2 || "" });
-  }
+}): { ok: true; openingHours?: Record<string, { open: string; close: string }[]> } | { ok: false; error: string } {
   const closed = opts.closedDays || [];
+  const hasShiftInput = Boolean(
+    opts.openFrom?.trim() || opts.openTo?.trim() || opts.openFrom2?.trim() || opts.openTo2?.trim(),
+  );
 
-  if (shifts.length > 0 || closed.length > 0) {
-    const cleaned = shifts.filter((s) => s.open || s.close);
+  if (hasShiftInput) {
+    const shifts: { open: string; close: string }[] = [];
+    for (const [openRaw, closeRaw] of [
+      [opts.openFrom || "", opts.openTo || ""],
+      [opts.openFrom2 || "", opts.openTo2 || ""],
+    ]) {
+      const res = normalizeWindowPair(openRaw, closeRaw);
+      if (!res.ok) return res;
+      if (res.window) shifts.push(res.window);
+    }
     const payload: Record<string, { open: string; close: string }[]> = {};
     for (const day of DAYS) {
-      payload[day] = closed.includes(day) ? [] : cleaned;
+      payload[day] = closed.includes(day) ? [] : shifts.map((s) => ({ ...s }));
     }
-    return payload;
+    return { ok: true, openingHours: payload };
   }
 
-  if (opts.raw) {
-    // Allow JSON string or free text
-    try {
-      const parsed = JSON.parse(opts.raw);
-      if (parsed && typeof parsed === "object") return parsed;
-    } catch {
-      /* free text */
+  if (opts.raw?.trim()) {
+    const raw = opts.raw.trim();
+    if (raw.startsWith("{") || raw.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(raw);
+        const normalized = validateAndNormalizeOpeningHoursObject(parsed);
+        if (!normalized.ok) return normalized;
+        return { ok: true, openingHours: normalized.openingHours };
+      } catch {
+        return { ok: false, error: "invalid JSON in opening_hours" };
+      }
     }
-    return { from: opts.raw, to: "" };
+    const parsedText = parseDayTextToWindows(raw);
+    if (!parsedText.ok) return parsedText;
+    const payload: Record<string, { open: string; close: string }[]> = {};
+    for (const day of DAYS) {
+      payload[day] = closed.includes(day) ? [] : parsedText.windows.map((s) => ({ ...s }));
+    }
+    return { ok: true, openingHours: payload };
   }
-  return undefined;
+
+  if (closed.length > 0) {
+    const payload: Record<string, { open: string; close: string }[]> = {};
+    for (const day of DAYS) {
+      payload[day] = [];
+    }
+    return { ok: true, openingHours: payload };
+  }
+
+  return { ok: true, openingHours: undefined };
 }
 
 function buildImageMetadata(
@@ -515,14 +525,18 @@ function mapRow(
       : undefined;
 
   const closedDays = parseClosedDays(get("closedDays"));
-  const openingHours = buildOpeningHours({
+  const hoursResult = buildOpeningHours({
     raw: get("openingHoursRaw"),
-    openFrom: normalizeTimeCell(get("openFrom")),
-    openTo: normalizeTimeCell(get("openTo")),
-    openFrom2: normalizeTimeCell(get("openFrom2")),
-    openTo2: normalizeTimeCell(get("openTo2")),
+    openFrom: get("openFrom"),
+    openTo: get("openTo"),
+    openFrom2: get("openFrom2"),
+    openTo2: get("openTo2"),
     closedDays,
   });
+  if (!hoursResult.ok) {
+    return { error: `Row ${rowIndex + 2} (${name}): ${hoursResult.error}` };
+  }
+  const openingHours = hoursResult.openingHours;
 
   const rating = parseNumber(get("rating"));
   const priorityRaw = get("editorialPriority");

@@ -475,4 +475,71 @@ describe("canonical contract", () => {
     expect(result.errors).toEqual([]);
     expect(result.places[0]?.name).toBe("Bhedaghat");
   });
+
+  it("auto-converts clear 24-hour values and rejects unclear opening hours text", () => {
+    const okRes = rowsFromObjects([
+      {
+        place_name: "Nagchoon Park",
+        city: "Khandwa",
+        state: "Madhya Pradesh",
+        latitude: "21.825",
+        longitude: "76.352",
+        opening_time: "24hrs",
+        closing_time: "24hrs",
+        closed_days: "Monday",
+      },
+      {
+        place_name: "Colva Beach",
+        city: "Colva",
+        state: "Goa",
+        latitude: "15.279",
+        longitude: "73.913",
+        opening_time: "Open 24 hours",
+        closing_time: "",
+      },
+    ]);
+    expect(okRes.errors).toEqual([]);
+    expect(okRes.places).toHaveLength(2);
+    const h0 = okRes.places[0].openingHours as Record<string, { open: string; close: string }[]>;
+    expect(h0.Monday).toEqual([]);
+    expect(h0.Tuesday).toEqual([{ open: "00:00", close: "23:59" }]);
+    const h1 = okRes.places[1].openingHours as Record<string, { open: string; close: string }[]>;
+    expect(h1.Monday).toEqual([{ open: "00:00", close: "23:59" }]);
+
+    const badRes = rowsFromObjects([
+      {
+        place_name: "Unclear Park",
+        city: "Khandwa",
+        state: "Madhya Pradesh",
+        latitude: "21.8",
+        longitude: "76.3",
+        opening_time: "Daylight hours",
+        closing_time: "Daylight hours",
+      },
+      {
+        place_name: "Zero Spot",
+        city: "Jabalpur",
+        state: "Madhya Pradesh",
+        latitude: "23.1",
+        longitude: "79.9",
+        opening_time: "00:00",
+        closing_time: "00:00",
+      },
+    ]);
+    expect(badRes.places).toHaveLength(0);
+    expect(badRes.errors).toHaveLength(2);
+
+    const rawTextBad = rowsFromObjects([
+      {
+        place_name: "Raw Text Spot",
+        city: "Bhopal",
+        state: "Madhya Pradesh",
+        latitude: "23.2",
+        longitude: "77.4",
+        opening_hours: "Open all day",
+      },
+    ]);
+    expect(rawTextBad.places).toHaveLength(0);
+    expect(rawTextBad.errors).toHaveLength(1);
+  });
 });

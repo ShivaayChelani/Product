@@ -5,6 +5,13 @@ import { X, MapPin } from "lucide-react";
 import { createPlace, updatePlace, uploadImage } from "@/services/places";
 import type { Place, PlaceFormData } from "@/types";
 import { parseAndValidateCoordinates } from "@/lib/placeCoordinates";
+import {
+  FULL_DAY_WINDOW,
+  isClear24hToken,
+  normalizeWindowPair,
+  parseClockMinutes,
+  parseDayTextToWindows,
+} from "@/lib/openingHours";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
@@ -108,17 +115,20 @@ function normalizeTimeText(raw: unknown): string {
   return String(raw ?? "").trim();
 }
 
-/** Legacy freeform range ("9 AM - 5 PM") -> one window with raw text ends. */
-function parseLegacyRange(text: string): OpeningShift | null {
-  const parts = text.split(/\s*[-–—]|to\s+/i).map((p) => p.trim()).filter(Boolean);
-  if (!parts.length) return null;
-  return { open: parts[0] || "", close: parts[1] || "" };
+function normalizeLoadedWindow(openRaw: unknown, closeRaw: unknown): OpeningShift {
+  const o = normalizeTimeText(openRaw);
+  const c = normalizeTimeText(closeRaw);
+  if (isClear24hToken(o) && (isClear24hToken(c) || !c)) {
+    return { ...FULL_DAY_WINDOW };
+  }
+  return { open: o, close: c };
 }
 
 /**
  * Parse ANY stored openingHours shape into a faithful per-day structure.
  * Unlike the previous editor this PRESERVES per-day variation instead of
- * flattening every day to the first day's windows.
+ * flattening every day to the first day's windows. Clear 24-hour markers
+ * are normalized to 00:00–23:59; unclear text stays visible for manual review.
  */
 function parseOpeningHours(raw: unknown): {
   hoursByDay: Record<string, OpeningShift[]>;
@@ -140,17 +150,22 @@ function parseOpeningHours(raw: unknown): {
       }
       hoursByDay[day] = val
         .filter((w): w is Record<string, unknown> => !!w && typeof w === "object")
-        .map((w) => ({ open: normalizeTimeText(w.open), close: normalizeTimeText(w.close) }));
+        .map((w) => normalizeLoadedWindow(w.open, w.close));
     } else if (typeof val === "object") {
       const w = val as Record<string, unknown>;
-      hoursByDay[day] = [{ open: normalizeTimeText(w.from ?? w.open), close: normalizeTimeText(w.till ?? w.to ?? w.close) }];
+      hoursByDay[day] = [normalizeLoadedWindow(w.from ?? w.open, w.till ?? w.to ?? w.close)];
     } else if (typeof val === "string") {
       const text = val.trim();
-      if (!text || /^closed$/i.test(text)) {
-        dayClosed[day] = true;
+      const parsed = parseDayTextToWindows(text);
+      if (parsed.ok) {
+        if (parsed.windows.length === 0) {
+          dayClosed[day] = true;
+        } else {
+          hoursByDay[day] = parsed.windows;
+        }
       } else {
-        const win = parseLegacyRange(text);
-        if (win) hoursByDay[day] = [win];
+        const parts = text.split(/\s*[-–—]|to\s+/i).map((p) => p.trim()).filter(Boolean);
+        if (parts.length) hoursByDay[day] = [{ open: parts[0] || "", close: parts[1] || "" }];
       }
     }
   }
@@ -158,9 +173,9 @@ function parseOpeningHours(raw: unknown): {
 }
 
 /**
- * Build the write payload from the per-day editor. Writes EXACTLY what the
- * admin saw — no template copying. Returns undefined only when the place has
- * no schedule information at all (leave stored data untouched).
+ * Build the write payload from the per-day editor. Auto-converts clear 24-hour
+ * entries into 00:00–23:59 and returns undefined only when the place has no
+ * schedule information at all (leave stored data untouched).
  */
 function buildOpeningHoursPayload(
   hoursByDay: Record<string, OpeningShift[]> | undefined,
@@ -174,7 +189,10 @@ function buildOpeningHoursPayload(
     const windows = closed
       ? []
       : (hoursByDay?.[day] || [])
-          .map((w) => ({ open: w.open.trim(), close: w.close.trim() }))
+          .map((w) => {
+            const norm = normalizeWindowPair(w.open, w.close);
+            return norm.ok && norm.window ? norm.window : { open: w.open.trim(), close: w.close.trim() };
+          })
           .filter((w) => w.open || w.close);
     payload[day] = windows;
     if (closed || windows.length > 0) anyEntry = true;
@@ -192,26 +210,9 @@ function validateHours(
     const wins = (hoursByDay?.[day] || []).filter((w) => w.open.trim() || w.close.trim());
     for (let i = 0; i < wins.length; i++) {
       const w = wins[i];
-      if (!w.open.trim() || !w.close.trim()) {
-        return `${day}: window ${i + 1} needs both an opening and a closing time.`;
-      }
-      const toMin = (t: string): number | null => {
-        const m = t.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
-        if (!m) return null;
-        let h = parseInt(m[1], 10);
-        const min = m[2] ? parseInt(m[2], 10) : 0;
-        if (min > 59 || h > 23 || h < 1) return null;
-        if (m[3] === "pm" && h < 12) h += 12;
-        if (m[3] === "am" && h === 12) h = 0;
-        return h * 60 + min;
-      };
-      const open = toMin(w.open);
-      const close = toMin(w.close);
-      if (open == null || close == null) {
-        return `${day}: window ${i + 1} has invalid times — use formats like 9:00 AM or 17:30.`;
-      }
-      if (open === close) {
-        return `${day}: opening and closing times are identical — tick the day as Closed instead.`;
+      const res = normalizeWindowPair(w.open, w.close);
+      if (!res.ok) {
+        return `${day}: window ${i + 1} — ${res.error}`;
       }
     }
   }
@@ -1091,6 +1092,23 @@ export default function PlaceForm({ open, place, onClose, onSaved }: Props) {
                             <button
                               type="button"
                               onClick={() =>
+                                setForm((p) => ({
+                                  ...p,
+                                  hoursByDay: {
+                                    ...(p.hoursByDay || emptyHours()),
+                                    [day]: [{ ...FULL_DAY_WINDOW }],
+                                  },
+                                  dayClosed: { ...(p.dayClosed || allOpen()), [day]: false },
+                                }))
+                              }
+                              className="rounded-lg border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted"
+                              title="Set this day to 24 hours (00:00 – 23:59)"
+                            >
+                              24 Hours
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
                                 setForm((p) => {
                                   const first = (p.hoursByDay?.[day] || []).find((w) => w.open && w.close);
                                   if (!first) return p;
@@ -1132,16 +1150,8 @@ export default function PlaceForm({ open, place, onClose, onSaved }: Props) {
                             const overnight =
                               w.open.trim() && w.close.trim() &&
                               (() => {
-                                const toMin = (t: string): number | null => {
-                                  const m = t.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
-                                  if (!m) return null;
-                                  let h = parseInt(m[1], 10);
-                                  const min = m[2] ? parseInt(m[2], 10) : 0;
-                                  if (m[3] === "pm" && h < 12) h += 12;
-                                  if (m[3] === "am" && h === 12) h = 0;
-                                  return h * 60 + min;
-                                };
-                                const o = toMin(w.open); const c = toMin(w.close);
+                                const o = parseClockMinutes(w.open);
+                                const c = parseClockMinutes(w.close);
                                 return o != null && c != null && c <= o;
                               })();
                             return (

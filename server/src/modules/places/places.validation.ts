@@ -16,15 +16,75 @@ const VALID_DAY_KEYS = new Set([
   'daily', 'all', 'everyday', 'every_day',
 ]);
 
+export const CLEAR_24H_TOKENS = new Set([
+  '24h',
+  '24hr',
+  '24 hr',
+  '24hrs',
+  '24 hrs',
+  '24hours',
+  '24 hours',
+  'open 24h',
+  'open 24 hrs',
+  'open 24hrs',
+  'open 24 hours',
+  '24 hrs open',
+  '24 hours open',
+  '24 hrs (open)',
+  '24 hours (open)',
+]);
+
+export function isClear24hToken(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  return CLEAR_24H_TOKENS.has(raw.trim().toLowerCase());
+}
+
+const FULL_DAY_WINDOW = { open: '00:00', close: '23:59' } as const;
+
 function toMinutesLoose(raw: string): number | null {
   const m = raw.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
   if (!m) return null;
   let h = parseInt(m[1], 10);
   const min = m[2] ? parseInt(m[2], 10) : 0;
-  if (Number.isNaN(h) || Number.isNaN(min) || min > 59 || h > 23 || (m[3] && h > 12)) return null;
+  if (Number.isNaN(h) || Number.isNaN(min) || min > 59 || h > 23 || (m[3] && (h < 1 || h > 12))) return null;
   if (m[3] === 'pm' && h < 12) h += 12;
   if (m[3] === 'am' && h === 12) h = 0;
   return h * 60 + min;
+}
+
+/**
+ * Normalize unambiguous 24-hour text markers ("24hrs", "24 hours", "Open 24 hours", etc.)
+ * into the canonical 00:00–23:59 window before validation. Unclear text such as
+ * "Daylight hours", "Open all day", or "24 Hours*" is left untouched so strict
+ * schema validation rejects it rather than guessing.
+ */
+export function normalizeClear24hOpeningHours(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const out: Record<string, unknown> = {};
+  for (const [dayKey, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      out[dayKey] = isClear24hToken(trimmed) ? [{ ...FULL_DAY_WINDOW }] : trimmed;
+      continue;
+    }
+    if (Array.isArray(value)) {
+      out[dayKey] = value.map((w) => {
+        if (!w || typeof w !== 'object' || Array.isArray(w)) return w;
+        const win = w as Record<string, unknown>;
+        const openRaw = typeof win.open === 'string' ? win.open.trim() : win.open;
+        const closeRaw = typeof win.close === 'string' ? win.close.trim() : win.close;
+        if (isClear24hToken(openRaw) && (isClear24hToken(closeRaw) || closeRaw === '' || closeRaw == null)) {
+          return { ...FULL_DAY_WINDOW };
+        }
+        return typeof openRaw === 'string' && typeof closeRaw === 'string'
+          ? { open: openRaw, close: closeRaw }
+          : w;
+      });
+      continue;
+    }
+    out[dayKey] = value;
+  }
+  return out;
 }
 
 const hoursWindowSchema = z.object({
@@ -32,7 +92,7 @@ const hoursWindowSchema = z.object({
   close: z.string().min(1).max(12).regex(TIME_TOKEN_RE, 'Invalid closing time'),
 });
 
-export const openingHoursWriteSchema = z
+const openingHoursRecordSchema = z
   .record(z.string(), z.union([z.array(hoursWindowSchema), z.string().max(60)]))
   .optional()
   .superRefine((hours, ctx) => {
@@ -42,7 +102,27 @@ export const openingHoursWriteSchema = z
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: [dayKey], message: `Unknown day key "${dayKey}"` });
         continue;
       }
-      if (typeof value === 'string') continue; // legacy freeform range/closed — engine normalizer judges
+      if (typeof value === 'string') {
+        const text = value.trim();
+        if (/^(closed|close|off)$/i.test(text)) continue;
+        const parts = text.split(/\s*(?:[-–—]|to)\s*/i).map((p) => p.trim()).filter(Boolean);
+        const open = parts.length === 2 ? toMinutesLoose(parts[0]) : null;
+        const close = parts.length === 2 ? toMinutesLoose(parts[1]) : null;
+        if (open == null || close == null) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [dayKey],
+            message: `Unparseable opening hours "${text}" — use HH:MM, h:mm AM/PM, "Closed", or "24 hours"`,
+          });
+        } else if (open === close) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [dayKey],
+            message: 'Opening and closing times are identical — mark the day closed instead',
+          });
+        }
+        continue;
+      }
       for (let i = 0; i < value.length; i++) {
         const w = value[i];
         const open = toMinutesLoose(w.open);
@@ -59,6 +139,31 @@ export const openingHoursWriteSchema = z
       }
     }
   });
+
+export const openingHoursWriteSchema = z.preprocess(
+  normalizeClear24hOpeningHours,
+  openingHoursRecordSchema,
+);
+
+export type ValidatedOpeningHours = z.infer<typeof openingHoursWriteSchema>;
+
+export function validateBulkOpeningHours(
+  raw: unknown,
+): { ok: true; openingHours: ValidatedOpeningHours } | { ok: false; reason: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, openingHours: undefined };
+  }
+  const parsed = openingHoursWriteSchema.safeParse(raw);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    const path = first?.path?.length ? `${first.path.join('.')}: ` : '';
+    return {
+      ok: false,
+      reason: `Invalid opening hours (${path}${first?.message || 'unparseable opening hours'})`,
+    };
+  }
+  return { ok: true, openingHours: parsed.data };
+}
 
 const DURATION_FIELD = z.coerce.number().int().min(5, 'Minimum 5 minutes').max(600, 'Maximum 10 hours').nullable().optional();
 
