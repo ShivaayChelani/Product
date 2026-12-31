@@ -63,4 +63,29 @@ describe('iOS Release signing configuration', () => {
     expect(archiveBlock![0]).not.toContain('PROVISIONING_PROFILE_SPECIFIER=');
     expect(archiveBlock![0]).not.toContain('CODE_SIGN_STYLE=');
   });
+
+  it('never reads a GITHUB_ENV-exported variable within the same workflow step', () => {
+    const workflow = read('.github/workflows/ios-release.yml');
+    const stepBlocks = workflow.split(/\n\s{6}- name: /).slice(1);
+    expect(stepBlocks.length).toBeGreaterThan(5);
+
+    for (const block of stepBlocks) {
+      const assigned = new Set<string>();
+      for (const m of block.matchAll(/["']?([A-Z][A-Z0-9_]+)(?:=|<<)[^\n]*>>\s*["']?\$GITHUB_ENV/g)) {
+        assigned.add(m[1]);
+      }
+      for (const m of block.matchAll(/envf\.write\(f["']([A-Z][A-Z0-9_]+)=/g)) {
+        assigned.add(m[1]);
+      }
+      for (const varName of assigned) {
+        expect(block).not.toMatch(new RegExp(`\\$\\{?${varName}\\}?`));
+      }
+    }
+
+    const installStep = stepBlocks.find((b) => b.startsWith('Install provisioning profile'));
+    expect(installStep).toBeDefined();
+    expect(installStep).toContain('shutil.copyfile(pp_path, dest)');
+    expect(installStep).toContain('if not uuid or not name:');
+    expect(installStep).toContain('os.path.getsize(dest) == 0');
+  });
 });

@@ -150,23 +150,30 @@ jobs:
             echo "ERROR: Could not decode provisioning profile CMS payload."
             exit 1
           fi
-          /usr/bin/python3 - "$PP_PLIST_PATH" "$GITHUB_ENV" <<'PY'
-          import os, plistlib, sys
-          with open(sys.argv[1], "rb") as f:
+          /usr/bin/python3 - "$PP_PATH" "$PP_PLIST_PATH" "$GITHUB_ENV" <<'PY'
+          import os, plistlib, shutil, sys
+          pp_path, pp_plist_path, github_env = sys.argv[1], sys.argv[2], sys.argv[3]
+          with open(pp_plist_path, "rb") as f:
               pp = plistlib.load(f)
           uuid = str(pp.get("UUID") or "").strip()
           name = str(pp.get("Name") or "").strip()
           if not uuid or not name:
-              print("ERROR: Provisioning profile is missing UUID or Name.")
+              print("ERROR: Provisioning profile is missing UUID or Name.", file=sys.stderr)
               sys.exit(1)
-          with open(sys.argv[2], "a", encoding="utf-8") as envf:
+
+          profiles_dir = os.path.expanduser("~/Library/MobileDevice/Provisioning Profiles")
+          os.makedirs(profiles_dir, exist_ok=True)
+          dest = os.path.join(profiles_dir, f"{uuid}.mobileprovision")
+          shutil.copyfile(pp_path, dest)
+          if not os.path.isfile(dest) or os.path.getsize(dest) == 0:
+              print(f"ERROR: Failed to install provisioning profile at {dest}.", file=sys.stderr)
+              sys.exit(1)
+
+          with open(github_env, "a", encoding="utf-8") as envf:
               envf.write(f"PP_UUID={uuid}\n")
               envf.write(f"PP_NAME={name}\n")
-          print(f"Provisioning profile decoded: name='{name}' uuid={uuid}")
+          print(f"Provisioning profile installed: name='{name}' uuid={uuid}")
           PY
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$PP_UUID.mobileprovision"
-          echo "Provisioning profile installed"
 
       - name: Validate signing certificate & App Store provisioning profile
         run: |
