@@ -23,11 +23,13 @@ jobs:
       ARCHIVE_PATH: build/PalSafar.xcarchive
       EXPORT_PATH: build/export
       EXPORT_OPTIONS: ios/ExportOptions.plist
+      BUNDLE_ID: com.palsasafar
       DEVELOPMENT_TEAM: G2MLFC7B5R
       KEYCHAIN_NAME: palsafar-ci.keychain
       KEYCHAIN_PASSWORD: ci-keychain-palsafar
       CERTIFICATE_PATH: /tmp/build_certificate.p12
       PP_PATH: /tmp/build_pp.mobileprovision
+      PP_PLIST_PATH: /tmp/build_pp.plist
       GOOGLE_PLIST_PATH: ios/PalSafar/GoogleService-Info.plist
       API_KEY_PATH: /tmp/AuthKey_ci.p8
 
@@ -93,6 +95,246 @@ jobs:
           printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > "$GOOGLE_PLIST_PATH"
           echo "GoogleService-Info.plist decoded (contents not logged)"
 
+      # ── Keychain & Signing Validation (fail fast before slow installs) ─────
+      - name: Create temporary keychain
+        run: |
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN_NAME"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
+          security list-keychains -d user -s "$KEYCHAIN_NAME" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s "$KEYCHAIN_NAME"
+
+      - name: Install distribution certificate
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+        run: |
+          if [ -z "$BUILD_CERTIFICATE_BASE64" ]; then
+            echo "ERROR: Missing required GitHub secret: BUILD_CERTIFICATE_BASE64"
+            exit 1
+          fi
+          if [ -z "$P12_PASSWORD" ]; then
+            echo "ERROR: Missing required GitHub secret: P12_PASSWORD"
+            exit 1
+          fi
+          printf '%s' "$BUILD_CERTIFICATE_BASE64" | base64 --decode > "$CERTIFICATE_PATH"
+          if [ ! -s "$CERTIFICATE_PATH" ]; then
+            echo "ERROR: Decoded distribution certificate is empty."
+            exit 1
+          fi
+          security import "$CERTIFICATE_PATH" \
+            -k "$KEYCHAIN_NAME" \
+            -P "$P12_PASSWORD" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/productbuild
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_NAME"
+          echo "Distribution certificate installed (contents not logged)"
+
+      - name: Install provisioning profile
+        env:
+          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
+        run: |
+          if [ -z "$BUILD_PROVISION_PROFILE_BASE64" ]; then
+            echo "ERROR: Missing required GitHub secret: BUILD_PROVISION_PROFILE_BASE64"
+            exit 1
+          fi
+          printf '%s' "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode > "$PP_PATH"
+          if [ ! -s "$PP_PATH" ]; then
+            echo "ERROR: Decoded provisioning profile is empty."
+            exit 1
+          fi
+          if ! security cms -D -i "$PP_PATH" -o "$PP_PLIST_PATH" 2>/dev/null || [ ! -s "$PP_PLIST_PATH" ]; then
+            echo "ERROR: Could not decode provisioning profile CMS payload."
+            exit 1
+          fi
+          /usr/bin/python3 - "$PP_PLIST_PATH" "$GITHUB_ENV" <<'PY'
+          import os, plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              pp = plistlib.load(f)
+          uuid = str(pp.get("UUID") or "").strip()
+          name = str(pp.get("Name") or "").strip()
+          if not uuid or not name:
+              print("ERROR: Provisioning profile is missing UUID or Name.")
+              sys.exit(1)
+          with open(sys.argv[2], "a", encoding="utf-8") as envf:
+              envf.write(f"PP_UUID={uuid}\n")
+              envf.write(f"PP_NAME={name}\n")
+          print(f"Provisioning profile decoded: name='{name}' uuid={uuid}")
+          PY
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$PP_UUID.mobileprovision"
+          echo "Provisioning profile installed"
+
+      - name: Validate signing certificate & App Store provisioning profile
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import os
+          import plistlib
+          import re
+          import subprocess
+          import sys
+
+          bundle_id = os.environ["BUNDLE_ID"]
+          team_id = os.environ["DEVELOPMENT_TEAM"]
+          keychain = os.environ["KEYCHAIN_NAME"]
+          pp_plist_path = os.environ["PP_PLIST_PATH"]
+          pp_uuid = os.environ.get("PP_UUID", "").strip()
+          pp_name = os.environ.get("PP_NAME", "").strip()
+          installed_pp = os.path.expanduser(f"~/Library/MobileDevice/Provisioning Profiles/{pp_uuid}.mobileprovision")
+
+          errors = []
+
+          if not pp_uuid or not os.path.isfile(installed_pp) or os.path.getsize(installed_pp) == 0:
+              print(f"ERROR: Installed provisioning profile missing at {installed_pp}")
+              sys.exit(1)
+
+          with open(pp_plist_path, "rb") as f:
+              pp = plistlib.load(f)
+
+          # 1. Expiration check
+          exp = pp.get("ExpirationDate")
+          if exp is None:
+              errors.append("Provisioning profile has no ExpirationDate.")
+          else:
+              if exp.tzinfo is None:
+                  exp = exp.replace(tzinfo=datetime.timezone.utc)
+              now = datetime.datetime.now(datetime.timezone.utc)
+              if exp <= now:
+                  errors.append(f"Provisioning profile '{pp_name}' expired on {exp.isoformat()}.")
+              else:
+                  print(f"Profile expiration check: PASSED (expires {exp.isoformat()})")
+
+          # 2. App Store distribution type check
+          ent = pp.get("Entitlements") or {}
+          if pp.get("ProvisionedDevices"):
+              errors.append("Provisioning profile includes ProvisionedDevices (Development or Ad Hoc, not App Store).")
+          if pp.get("ProvisionsAllDevices") is True:
+              errors.append("Provisioning profile has ProvisionsAllDevices=true (Enterprise In-House, not App Store).")
+          if ent.get("get-task-allow") is True:
+              errors.append("Provisioning profile has get-task-allow=true (Development profile, not App Store).")
+          if not errors:
+              print("Profile type check: PASSED (App Store Distribution)")
+
+          # 3. Team ID & Bundle ID check
+          teams = [str(t) for t in (pp.get("TeamIdentifier") or [])]
+          if team_id not in teams:
+              errors.append(f"Provisioning profile TeamIdentifier {teams} does not include expected team {team_id}.")
+          ent_team = ent.get("com.apple.developer.team-identifier")
+          if ent_team and ent_team != team_id:
+              errors.append(f"Provisioning profile entitlement team '{ent_team}' != '{team_id}'.")
+
+          expected_app_id = f"{team_id}.{bundle_id}"
+          app_id = str(ent.get("application-identifier") or "")
+          if app_id != expected_app_id:
+              errors.append(
+                  f"Provisioning profile application-identifier '{app_id}' does not match '{expected_app_id}'."
+              )
+          else:
+              print(f"Bundle ID & Team check: PASSED ({app_id})")
+
+          # 4. Certificate match check (keychain identity vs profile DeveloperCertificates)
+          id_proc = subprocess.run(
+              ["security", "find-identity", "-v", "-p", "codesigning", keychain],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          keychain_certs = {}
+          for line in (id_proc.stdout or "").splitlines():
+              m = re.match(r'^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"([^"]+)"', line)
+              if m:
+                  keychain_certs[m.group(1).upper()] = m.group(2)
+
+          if not keychain_certs:
+              errors.append("No valid code signing identities found in CI keychain.")
+
+          profile_certs = {}
+          for der in pp.get("DeveloperCertificates") or []:
+              sha1 = hashlib.sha1(der).hexdigest().upper()
+              sub = subprocess.run(
+                  ["openssl", "x509", "-inform", "DER", "-noout", "-subject"],
+                  input=der,
+                  capture_output=True,
+                  check=False,
+              )
+              profile_certs[sha1] = sub.stdout.decode("utf-8", errors="replace").strip()
+
+          if not profile_certs:
+              errors.append("Provisioning profile contains no DeveloperCertificates.")
+
+          matched_hashes = set(keychain_certs.keys()) & set(profile_certs.keys())
+          if not matched_hashes:
+              errors.append(
+                  "Installed signing certificate in keychain does not match any DeveloperCertificates in the provisioning profile."
+              )
+          else:
+              dist_matches = [
+                  h for h in matched_hashes
+                  if ("Apple Distribution" in keychain_certs[h] or "iPhone Distribution" in keychain_certs[h])
+              ]
+              if not dist_matches:
+                  matched_names = [keychain_certs[h] for h in matched_hashes]
+                  errors.append(
+                      f"Matched certificate(s) {matched_names} are not Apple Distribution / iPhone Distribution."
+                  )
+              else:
+                  print(
+                      f"Certificate match check: PASSED ({len(dist_matches)} distribution identity matches profile)"
+                  )
+
+          # 5. Entitlements check (Push Notifications & Sign in with Apple when used by the app)
+          with open("ios/PalSafar/PalSafar.entitlements", "rb") as f:
+              app_ent = plistlib.load(f)
+          with open("package.json", "r", encoding="utf-8") as f:
+              pkg = json.load(f)
+          deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+
+          uses_push = ("aps-environment" in app_ent) or ("@react-native-firebase/messaging" in deps)
+          if uses_push:
+              if ent.get("aps-environment") != "production":
+                  errors.append(
+                      f"App uses Push Notifications, but profile aps-environment is '{ent.get('aps-environment')}' (expected 'production')."
+                  )
+              else:
+                  print("Push Notifications entitlement check: PASSED (aps-environment=production)")
+
+          uses_apple_signin = (
+              ("com.apple.developer.applesignin" in app_ent)
+              or ("@invertase/react-native-apple-authentication" in deps)
+          )
+          if uses_apple_signin:
+              signin_vals = ent.get("com.apple.developer.applesignin")
+              if not isinstance(signin_vals, list) or "Default" not in signin_vals:
+                  errors.append(
+                      f"App uses Sign in with Apple, but profile com.apple.developer.applesignin is '{signin_vals}'."
+                  )
+              else:
+                  print("Sign in with Apple entitlement check: PASSED (com.apple.developer.applesignin=['Default'])")
+
+          if "com.apple.developer.associated-domains" in app_ent:
+              assoc = ent.get("com.apple.developer.associated-domains")
+              if not assoc:
+                  errors.append(
+                      "App declares Associated Domains in PalSafar.entitlements, but profile lacks com.apple.developer.associated-domains."
+                  )
+              else:
+                  print("Associated Domains entitlement check: PASSED")
+
+          if errors:
+              print("\n=== PROVISIONING VALIDATION FAILED ===", file=sys.stderr)
+              for e in errors:
+                  print(f"ERROR: {e}", file=sys.stderr)
+              sys.exit(1)
+
+          print("All iOS distribution signing preflight checks: PASSED")
+          PY
+
       # ── Node ───────────────────────────────────────────────────────────────
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -126,43 +368,67 @@ jobs:
           fi
           echo "ios/PalSafar.xcworkspace: OK"
 
-      # ── Keychain ───────────────────────────────────────────────────────────
-      - name: Create temporary keychain
+      # ── Configure Manual App Store Signing (PalSafar target only, not Pods) ─
+      - name: Configure PalSafar target Release signing & ExportOptions.plist
         run: |
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN_NAME"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
-          security list-keychains -d user -s "$KEYCHAIN_NAME" $(security list-keychains -d user | tr -d '"')
+          bundle exec ruby - <<'RUBY'
+          require 'xcodeproj'
 
-      # ── Distribution Certificate ───────────────────────────────────────────
-      - name: Install distribution certificate
-        env:
-          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
-          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
-        run: |
-          printf '%s' "$BUILD_CERTIFICATE_BASE64" | base64 --decode > "$CERTIFICATE_PATH"
-          security import "$CERTIFICATE_PATH" \
-            -k "$KEYCHAIN_NAME" \
-            -P "$P12_PASSWORD" \
-            -T /usr/bin/codesign \
-            -T /usr/bin/productbuild
-          security set-key-partition-list \
-            -S apple-tool:,apple:,codesign: \
-            -s -k "$KEYCHAIN_PASSWORD" \
-            "$KEYCHAIN_NAME"
-          echo "Distribution certificate installed (contents not logged)"
+          proj_path = 'ios/PalSafar.xcodeproj'
+          proj = Xcodeproj::Project.open(proj_path)
+          app_target = proj.native_targets.find { |t| t.name == 'PalSafar' }
+          raise 'PalSafar native target not found in project.pbxproj' unless app_target
 
-      # ── Provisioning Profile ───────────────────────────────────────────────
-      - name: Install provisioning profile
-        env:
-          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
-        run: |
-          printf '%s' "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode > "$PP_PATH"
-          PP_UUID=$(security cms -D -i "$PP_PATH" 2>/dev/null | plutil -extract UUID raw -)
-          echo "Provisioning profile UUID: $PP_UUID"
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"$PP_UUID".mobileprovision
-          echo "Provisioning profile installed"
+          rel_cfg = app_target.build_configurations.find { |c| c.name == 'Release' }
+          raise 'Release build configuration not found on PalSafar target' unless rel_cfg
+
+          rel_cfg.build_settings['CODE_SIGN_STYLE'] = 'Manual'
+          rel_cfg.build_settings['DEVELOPMENT_TEAM'] = ENV.fetch('DEVELOPMENT_TEAM')
+          rel_cfg.build_settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
+          rel_cfg.build_settings['CODE_SIGN_IDENTITY[sdk=iphoneos*]'] = 'Apple Distribution'
+          rel_cfg.build_settings['PROVISIONING_PROFILE_SPECIFIER'] = ENV.fetch('PP_NAME')
+          rel_cfg.build_settings['PROVISIONING_PROFILE'] = ENV.fetch('PP_UUID')
+          proj.save
+
+          pods_proj = Xcodeproj::Project.open('ios/Pods/Pods.xcodeproj')
+          pods_proj.targets.each do |t|
+            t.build_configurations.each do |c|
+              if c.build_settings['CODE_SIGNING_ALLOWED'] != 'NO'
+                raise "Pods target #{t.name} (#{c.name}) unexpectedly allows code signing"
+              end
+              if c.build_settings['PROVISIONING_PROFILE_SPECIFIER'] || c.build_settings['PROVISIONING_PROFILE']
+                raise "Pods target #{t.name} (#{c.name}) unexpectedly has provisioning profile settings"
+              end
+            end
+          end
+
+          puts "Configured PalSafar Release target: style=#{rel_cfg.build_settings['CODE_SIGN_STYLE']} identity='#{rel_cfg.build_settings['CODE_SIGN_IDENTITY']}' team=#{rel_cfg.build_settings['DEVELOPMENT_TEAM']} profile='#{rel_cfg.build_settings['PROVISIONING_PROFILE_SPECIFIER']}' (#{rel_cfg.build_settings['PROVISIONING_PROFILE']})"
+          puts "Verified all Pods targets have CODE_SIGNING_ALLOWED=NO and no provisioning profile."
+          RUBY
+
+          /usr/bin/python3 - <<'PY'
+          import os, plistlib
+
+          export_path = os.environ["EXPORT_OPTIONS"]
+          bundle_id = os.environ["BUNDLE_ID"]
+          team_id = os.environ["DEVELOPMENT_TEAM"]
+          pp_name = os.environ["PP_NAME"]
+
+          with open(export_path, "rb") as f:
+              opts = plistlib.load(f)
+
+          opts["method"] = "app-store-connect"
+          opts["teamID"] = team_id
+          opts["signingStyle"] = "manual"
+          opts["signingCertificate"] = "Apple Distribution"
+          opts["uploadSymbols"] = True
+          opts["provisioningProfiles"] = {bundle_id: pp_name}
+
+          with open(export_path, "wb") as f:
+              plistlib.dump(opts, f)
+
+          print(f"Updated {export_path}: method={opts['method']} signingStyle={opts['signingStyle']} teamID={team_id} profile='{pp_name}'")
+          PY
 
       # ── Archive ────────────────────────────────────────────────────────────
       - name: Archive (xcodebuild)
@@ -269,6 +535,7 @@ jobs:
         run: |
           rm -f "$CERTIFICATE_PATH"
           rm -f "$PP_PATH"
+          rm -f "$PP_PLIST_PATH"
           rm -f "$API_KEY_PATH"
           rm -f "$GOOGLE_PLIST_PATH"
           security delete-keychain "$KEYCHAIN_NAME" || true
